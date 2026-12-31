@@ -8,7 +8,7 @@ class Speeds:
         self.last = None
 
     def heard(self, timings):
-        if not isinstance(timings, dict) or not timings.get("predicted_n"):
+        if not isinstance(timings, dict) or (timings.get("predicted_n") or 0) < 5:     # too short to say anything about speed
             return
         self.last = dict(rate=round(timings.get("predicted_per_second") or 0, 1), words=timings["predicted_n"],
                          first=round((timings.get("prompt_ms") or 0)), at=time.time())

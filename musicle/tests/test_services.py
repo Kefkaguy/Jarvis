@@ -38,7 +38,7 @@ class Answer:
         for w in self.words:
             time.sleep(self.wait)
             yield b"data: " + json.dumps(dict(choices=[dict(delta=dict(content=w))])).encode()
-        yield b"data: " + json.dumps(dict(choices=[], timings=dict(predicted_n=3, predicted_per_second=50, prompt_ms=80))).encode()
+        yield b"data: " + json.dumps(dict(choices=[], timings=dict(predicted_n=30, predicted_per_second=50, prompt_ms=80))).encode()
         yield b"data: [DONE]"
 
 

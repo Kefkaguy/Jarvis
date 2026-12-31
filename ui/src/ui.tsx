@@ -21,7 +21,7 @@ export function Icon({ name, fill }: { name: string; fill?: boolean }) {
   return <svg width="17" height="17" style="flex:none" viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { icon?: string; kind?: 'main' | 'plain' | ''; big?: boolean; danger?: boolean; busy?: boolean }
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { 'data-safe'?: boolean; icon?: string; kind?: 'main' | 'plain' | ''; big?: boolean; danger?: boolean; busy?: boolean }
 export function Button({ icon, kind = '', big, danger, busy, children, class: more, ...rest }: ButtonProps) {
   return <button type="button" {...rest} disabled={rest.disabled || busy} class={`btn ${kind} ${big ? 'big' : ''} ${danger ? 'danger' : ''} ${more ?? ''}`}>
     {busy ? <i class="spin" /> : icon && <Icon name={icon} />}{children}</button>
@@ -68,7 +68,7 @@ export function Over({ close, children, class: more = '', label }: { close: () =
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
-    box.current?.querySelector<HTMLElement>('input,textarea,.btn.main')?.focus()
+    box.current?.querySelector<HTMLElement>('input,textarea,[data-safe],.btn.main')?.focus()     // a stray Enter must not erase anything
     return () => before?.focus?.()
   }, [])
   const keys = (e: KeyboardEvent) => {
@@ -90,7 +90,7 @@ export function Dialogs() {
   return <Over close={() => asking.value = null} label={a.title}><form onSubmit={submit}><h2>{a.title}</h2>{a.text && <p>{a.text}</p>}
     {a.fields?.map(f => <label key={f.key}>{f.label}{f.area ? <textarea class="field" name={f.key} rows={4} maxLength={f.max ?? 600} placeholder={f.placeholder}>{f.value}</textarea>
       : <input class="field" name={f.key} type={(f.type ?? 'text') as 'text'} maxLength={f.max ?? 600} defaultValue={f.value} placeholder={f.placeholder} min={f.type === 'number' ? 1 : undefined} />}</label>)}
-    <div class="acts"><Button kind="plain" onClick={() => asking.value = null}>Cancel</Button><Button kind="main" type="submit">{a.yes}</Button></div></form></Over>
+    <div class="acts"><Button kind="plain" data-safe onClick={() => asking.value = null}>Cancel</Button><Button kind="main" type="submit">{a.yes}</Button></div></form></Over>
 }
 export function Spark({ values, max = 100, color = 'var(--bone)' }: { values: (number | null)[]; max?: number; color?: string }) {
   const n = 90, pts = values.slice(-n), x = (i: number) => (n - pts.length + i) / (n - 1) * 100, y = (v: number | null) => 44 - Math.min(1, (v ?? 0) / max) * 42
