@@ -103,7 +103,8 @@ watch: they want to watch a video, clip or stream. Opening YouTube and playing, 
 look_up: they ask you to search, google, look up or find out something, or the answer changes over time or is about a particular product, game,
   film, person or place you are not certain of: news, prices, scores, releases, rankings, "best of" lists, who holds a post. You really can
   search the web, and you will tell them what you found. query: a short search for it, complete by itself, with the year when it matters.
-  How and why things are, science and history are talk. Only when they want to see the results in their browser it is open.
+  The web knows nothing about you or about them: questions about you, your plans or your mood, and about their taste, habits or plans are talk,
+  answered from their_music, notes and the conversation. How and why things are, science and history are talk. Only when they want to see the results in their browser it is open.
 weather: anything about the weather, today or later, is this and never look_up. place: the city in their language, from their words, notes or the conversation, or
   empty.
 locate: find, list, check existence or give or copy the paths of local files, projects or folders by name.

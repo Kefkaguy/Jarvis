@@ -17,13 +17,14 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "3.0.1"
+VERSION = "3.0.2"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json")
 NOTES = [
+    dict(version="3.0.2", title="No needless searches", items=["Small talk and questions about him or about you are no longer searched on the web", "He knows your music taste right after starting"]),
     dict(version="3.0.1", title="Names and notes when typing", items=["What to call you and things to remember are understood when typed on the command page", "A mood or a question is no longer taken for what you are working on"]),
     dict(version="3.0.0", title="He understands", items=[
         "One conversation everywhere: the command page, the voice and Conversations share it, so yes, do it and the second one are understood",

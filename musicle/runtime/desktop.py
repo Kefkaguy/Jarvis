@@ -511,6 +511,10 @@ class App(QMainWindow):
 
     def study_music(self):
         """Learns genre, mood and energy of new songs in the library, a few at a time."""
+        if not self.taste:       # what is known already is there from the first minute
+            def recall():
+                self.taste = taste.profile(self.listener)["words"]
+            self.job(recall, lambda _: None, lambda _: None)
         if self.tasting or not self.at_rest():
             return
         self.tasting = True
