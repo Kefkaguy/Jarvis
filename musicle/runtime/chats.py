@@ -85,7 +85,7 @@ CARDED = dict(       # the last thing the model reads, since a request to make s
     model_3d="You have already found a 3D model of {} that they can turn. It appears right below your words. Say in one to three sentences what is interesting about the "
              "thing itself, not about the model or where it is.",
     questions="You have already prepared a form with buttons, “{}”. It appears right below your words and asks everything. Lead to it in one short sentence and ask nothing yourself.",
-    drawing="Your finished drawing appears right below your words. Say one or two sentences about the subject, without code and without describing the drawing.")
+    drawing="Your finished drawing appears right below your words. Hand it over with one short sentence, the way a person gives somebody a picture. No brackets, no code, no description of it.")
 
 LEARN = """Read what a person said to their assistant Jarvis. facts: what will still be true and useful in a month: what they make, own, play, like
 or dislike, their work, plans and people, how they want to be answered.
@@ -358,6 +358,10 @@ class Chats:
                 self.step(chat, dict(sliders="Building the sliders", chart="Drawing the chart", drawing="Drawing")[wanted])
                 if card := cards.make(wanted, way["request"], said, research.shown(sources) if sources else ""):
                     facts["card"] = card
+                elif wanted == "drawing":       # his words promised it
+                    sorry = "\n\nПростите, рисунок не получился." if conversation.script(way["request"]) == "Russian" else "\n\nForgive me, sir, the drawing did not turn out."
+                    said += sorry
+                    self.emit("chat", dict(chat=chat, kind="words", text=sorry))
             if sources:
                 said = research.checked(said, sources)
                 facts["sources"] = research.cited(said, sources)
@@ -416,11 +420,21 @@ class Chats:
         # Days are looked up and never reckoned by a model, and a name has to be written down. The planner does both.
         if way["about"] in ("time", "their name") and way["kind"] in ("answer", "search"):
             way.update(kind="deed", queries=[])
+        if way["show"] == "tool" and way["kind"] != "deed" and way["about"] in ("them", "time") and self.theirs(way["request"]):
+            way.update(show="none", kind="deed", queries=[])
         if way["show"] in ("questions", "model_3d", "drawing") and way["kind"] == "search":     # the card is the answer, or asks first
             way.update(kind="answer", queries=[])
         if way["kind"] == "search" and not way["queries"]:
             way["queries"] = [way["request"][:90]]
         return way
+
+    def theirs(self, request):
+        """Whether a list is wanted that Jarvis really keeps. An invented one would be a lie."""
+        kept = ["planning their day, calendar, appointments", "to-do list, reminders, notes", "mail", "music", "programs, files, the PC"]
+        found = json.loads(conversation.turn("""What is request, which came to Jarvis, about? Making, showing, changing or clearing a plan for
+a day or a week, such as "make a day plan for me" or "plan my day", is planning their day. A calculator, quiz, game, timer, habit tracker or packing list is something new to use.""", dict(request=request), dict(type="object", additionalProperties=False,
+            required=["about"], properties=dict(about=dict(type="string", enum=[*kept, "something new to use"]))), max_tokens=30, temperature=0, slot=2))
+        return found["about"] in kept
 
     # --- pictures and the screen
 

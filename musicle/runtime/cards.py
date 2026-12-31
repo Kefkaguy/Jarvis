@@ -24,6 +24,7 @@ def many(item, least, most):
 WHEN = """show: whether an interactive card belongs to the answer.
   tool: they want something to use or play with here: a calculator, converter, quiz, flash cards, a timer to look at, a list or table to tick off, dice, a counter, a
   dashboard. Always this when they ask for two or more things in one, such as a 3D model and a quiz. A reminder or alarm for later is no tool.
+  Planning their day, their own calendar, plans, to-do list, notes, mail and music are never a tool, because Jarvis keeps the real ones: then none, and kind is deed.
   sliders: how a formula, a cost or a quantity changes when something is altered: science, maths, loans, savings, speed. Only when there is a quantity to
   play with, never for one sum with fixed numbers or for instructions.
   chart: several numbers that are known and compared, or a development over time. drawing: a simple picture or scheme explains it better, or they
@@ -85,10 +86,23 @@ MARKS = set("""x y x1 y1 x2 y2 cx cy r rx ry fx fy width height d points fill st
  id clip-path viewBox""".split())
 
 
+def finished(text):
+    """A drawing that was cut at the length limit keeps every shape that was complete."""
+    text = text[:text.rfind(">") + 1]
+    open_tags = []
+    for close, name, alone in re.findall(r"<(/?)([a-zA-Z]+)(?:[^<>]*?)(/?)>", text):
+        if close:
+            while open_tags and open_tags.pop() != name:
+                pass
+        elif not alone:
+            open_tags.append(name)
+    return text + "".join(f"</{name}>" for name in reversed(open_tags))
+
+
 def clean_svg(text):
     """Only shapes, colours and words survive. Nothing that runs, loads or links."""
     from xml.etree import ElementTree
-    found = re.search(r"<svg.*</svg>", text, re.S)
+    found = re.search(r"<svg.*</svg>", text, re.S) or re.search(r"<svg.*", finished(text), re.S)
     if not found:
         return ""
     raw = re.sub(r"<!--.*?-->|<!DOCTYPE.*?>|<\?.*?\?>", "", found[0], flags=re.S)
