@@ -148,6 +148,15 @@ fn summary(db: &Connection, days: i64) -> Result<String> {
     for row in q.query_map([&d], |r| r.get::<_, String>(0))? {
         lines.push(format!("said they were on: {}", row?));
     }
+    // What he saw on the screen, noted every few hours.
+    let mut q = db.prepare(
+        "SELECT strftime('%H:%M',at,'unixepoch','localtime'),body FROM journal WHERE kind='seen' AND date(at,'unixepoch','localtime')=? ORDER BY id DESC LIMIT 14",
+    )?;
+    for row in q.query_map([&d], |r| {
+        Ok(format!("around {} {}", r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })? {
+        lines.push(row?);
+    }
     let mut q=db.prepare("SELECT DISTINCT artist,title FROM listens WHERE day=? AND kind IN ('listen','like','remember') ORDER BY at DESC LIMIT 6")?;
     for row in q.query_map([&d], |r| {
         Ok(format!(
@@ -348,7 +357,7 @@ impl State {
             "save" => {
                 let kind = text(v, "kind");
                 let body = text(v, "body");
-                if !matches!(kind, "name" | "chat" | "note" | "alarm")
+                if !matches!(kind, "name" | "chat" | "note" | "alarm" | "learned" | "seen")
                     || body.is_empty()
                     || body.len() > 8192
                 {
@@ -412,9 +421,9 @@ impl State {
             }
             "wipe" => {
                 db.execute_batch(match text(v, "what") {
-                    "activity" => "DELETE FROM focus;DELETE FROM journal WHERE kind='session';",
+                    "activity" => "DELETE FROM focus;DELETE FROM journal WHERE kind IN ('session','seen');",
                     "music" => "DELETE FROM listens;DELETE FROM tastes;",
-                    "notes" => "DELETE FROM journal WHERE kind IN ('note','alarm','done');",
+                    "notes" => "DELETE FROM journal WHERE kind IN ('note','learned','alarm','done');",
                     "chat" => "DELETE FROM journal WHERE kind='chat';",
                     "apps" => "DELETE FROM app_activity;",
                     _ => bail!("Unknown memory section"),
@@ -491,7 +500,7 @@ impl State {
                     })
                     .unwrap_or_default();
                 let mut q = db.prepare(
-                    "SELECT body FROM journal WHERE kind='note' ORDER BY id DESC LIMIT 12",
+                    "SELECT body FROM journal WHERE kind IN ('note','learned') ORDER BY id DESC LIMIT 40",
                 )?;
                 let notes = q
                     .query_map([], |r| r.get::<_, String>(0))?

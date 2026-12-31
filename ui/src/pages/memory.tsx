@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
-import { act, memory, prefs, Row, set } from '../store'
+import { act, memory, Row } from '../store'
 import { ask, Button, complain, Empty, Group, IconButton, Segments, toast } from '../ui'
 
 type Tab = 'Notes' | 'Scheduled' | 'Music memory' | 'Activity' | 'Apps' | 'Chat' | 'Map'
-const TABS: [Tab, string][] = [['Notes', 'Notes'], ['Scheduled', 'Reminders'], ['Activity', 'Activity'], ['Apps', 'Apps'], ['Music memory', 'Music'], ['Chat', 'Spoken'], ['Map', 'Map']]
+const TABS: [Tab, string][] = [['Notes', 'Notes'], ['Scheduled', 'Reminders'], ['Activity', 'Activity'], ['Apps', 'Apps'], ['Music memory', 'Music'], ['Chat', 'Older'], ['Map', 'Map']]
 const ABOUT: Record<Tab, string> = {
-  Notes: 'What you asked him to remember. He uses it in every answer.', Scheduled: 'He says these aloud when the time comes, while Jarvis is open.', 'Music memory': 'Songs and moods he connects with what you do.',
-  Activity: 'What you told him you were doing, and the apps you used if tracking is on.', Apps: 'Say what you use an app for, so he understands what you are doing.', Chat: 'Spoken exchanges, kept only if you switch it on.', Map: 'How the things he remembers hang together.',
+  Notes: 'What you asked him to remember, and what he picked up from what you said. He uses it in every answer.', Scheduled: 'He says these aloud when the time comes, while Jarvis is open.', 'Music memory': 'Songs and moods he connects with what you do.',
+  Activity: 'What you told him, what he saw on your screen every few hours, and the apps you used if tracking is on.', Apps: 'Say what you use an app for, so he understands what you are doing.', Chat: 'Spoken exchanges from earlier versions. New ones are under Conversations.', Map: 'How the things he remembers hang together.',
 }
 const WIPES: Partial<Record<Tab, [string, string]>> = { Notes: ['notes', 'notes and reminders'], Scheduled: ['notes', 'notes and reminders'], 'Music memory': ['music', 'everything learned about your music'], Activity: ['activity', 'all recorded activity'], Chat: ['chat', 'all saved spoken exchanges'] }
 const REMOVE = ['forget', 'forget_song', 'forget_app', 'unassign']
@@ -25,15 +25,14 @@ export function Memory() {
   return <div class="page"><div class="scroll"><div class="sheet">
     <div class="head enter"><div class="grow"><h1>Memory</h1><p>{ABOUT[tab]}</p></div>
       {(tab === 'Notes' || tab === 'Scheduled') && <Button kind="main" icon="plus" onClick={add}>{tab === 'Notes' ? 'New note' : 'New reminder'}</Button>}</div>
-    <div class="row enter" style="--i:1;margin-bottom:22px"><Segments label="Kind of memory" options={TABS} value={tab} change={t => { open(t); find('') }} /><span class="grow" />{tab !== 'Map' && <input class="field" style="width:190px" placeholder="Search" aria-label="Search memory" value={query} onInput={e => find(e.currentTarget.value)} />}</div>
-    {tab === 'Chat' && <div class="item"><div class="grow">Keep what is said aloud<div class="sub">Stored only on this PC</div></div><button type="button" role="switch" class="switch" aria-checked={!!prefs.value.savechat} aria-label="Keep spoken exchanges" onClick={() => set('savechat', !prefs.value.savechat)} /></div>}
+    <div class="row enter" style="--i:1;margin-bottom:22px"><Segments label="Kind of memory" options={TABS.filter(t => t[0] !== 'Chat' || m.pages.Chat?.length)} value={tab} change={t => { open(t); find('') }} /><span class="grow" />{tab !== 'Map' && <input class="field" style="width:190px" placeholder="Search" aria-label="Search memory" value={query} onInput={e => find(e.currentTarget.value)} />}</div>
     {tab === 'Map' ? <Map /> : shown.length ? <div class="list">{shown.map((r, i) => r[3] === 'head' ? <Group key={'h' + i} title={r[0]} /> : <div class="item" key={r[4] ?? i}><div class="grow"><div class="text" style="overflow-wrap:anywhere;white-space:pre-wrap">{r[0]}</div>{r[1] && <div class="sub">{r[1].replace(/ · (note|alarm|chat)$/, '')}</div>}</div>
       {r[3] === 'assign' && <Button kind="plain" onClick={() => assign(r)}>{r[2]}</Button>}
       {REMOVE.includes(r[3] ?? '') && <div class="tools">{tab === 'Notes' && <IconButton icon="edit" label="Change" onClick={() => change(r)} />}<IconButton icon="trash" label={'Forget ' + r[0].slice(0, 40)} onClick={() => act(r[3]!, r[4])} /></div>}</div>)}</div>
       : <Empty title={query ? 'Nothing found' : { Notes: 'No notes yet', Scheduled: 'No reminders', 'Music memory': 'Nothing learned yet', Activity: 'Nothing recorded', Apps: 'Looking for your apps', Chat: 'Nothing kept', Map: '' }[tab]}>{!query && tab === 'Notes' && <p>Say “Jarvis, remember that…” or add one here.</p>}{!query && tab === 'Activity' && <p>Switch on activity tracking in Settings, or tell him what you are doing.</p>}</Empty>}
     <div class="row" style="margin-top:36px"><Button kind="plain" icon="save" onClick={() => call('app.export').then(p => p && toast('Saved', p)).catch(complain)}>Export everything</Button><span class="grow" />
       {wipe && rows.length > 0 && <Button kind="plain" danger onClick={() => ask({ title: `Erase ${wipe[1]}?`, text: 'This cannot be undone.', yes: 'Erase', done: () => call('app.wipe', { what: wipe[0] }).catch(complain) })}>Erase {wipe[1]}</Button>}
-      <Button kind="plain" danger onClick={() => ask({ title: 'Erase everything he knows about you?', text: 'Your name, notes, reminders, spoken exchanges, activity and learned music. Written conversations and your music library stay.', yes: 'Erase everything', done: () => call('app.wipe', { what: 'all' }).then(() => toast('Memory erased')).catch(complain) })}>Erase all</Button></div>
+      <Button kind="plain" danger onClick={() => ask({ title: 'Erase everything he knows about you?', text: 'Your name, notes, reminders, activity and learned music. Conversations and your music library stay.', yes: 'Erase everything', done: () => call('app.wipe', { what: 'all' }).then(() => toast('Memory erased')).catch(complain) })}>Erase all</Button></div>
   </div></div></div>
 }
 

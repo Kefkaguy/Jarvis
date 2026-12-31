@@ -4,13 +4,13 @@ import { useEffect, useState } from 'preact/hooks'
 import { call, connect, on } from './bridge'
 import { Core } from './core'
 import css from './style.css'
-import { act, copy, go, install, live, loadHeads, loadParts, loadPrefs, memory, page, palette, prefs, quiet, set, show, wide } from './store'
-import { asked, Dialogs, Icon, IconButton, Over, Toasts } from './ui'
+import { act, copy, go, install, live, loadHeads, loadTalk, loadParts, loadPrefs, memory, page, palette, prefs, quiet, set, show, talk, wide } from './store'
+import { asked, complain, Dialogs, Icon, IconButton, Over, Toasts } from './ui'
 import { WindowBar } from './window'
 import { Home } from './pages/home'
 import { Chat } from './pages/chat'
 import { Memory } from './pages/memory'
-import { Importer, Music, Player, Queue } from './pages/music'
+import { Connect, Importer, Music, Player, Queue } from './pages/music'
 import { Models } from './pages/models'
 import { System } from './pages/system'
 import { Settings } from './pages/settings'
@@ -27,7 +27,7 @@ function Palette() {
   const close = () => { palette.value = false; find(''); move(0) }
   const all: [string, string, () => void, string?][] = [...PAGES.map(([k, n, i], x) => [n, i, () => go(k), 'Ctrl ' + (x + 1)] as any), ['New conversation', 'plus', () => show(null), 'Ctrl N'], [live.value.wake === 'off' ? 'Switch microphone on' : 'Switch microphone off', 'mic', () => act('mute'), 'Ctrl M'],
     ['Talk to Jarvis', 'speak', () => act('record')], ['New mood', 'bolt', () => act('reset')], ['Verify and repair', 'check', () => call('app.launcher')]]
-  const q = query.trim().toLowerCase(), found = all.filter(a => a[0].toLowerCase().includes(q)), rows = q ? [...found, [`Ask Jarvis “${query.trim()}”`, 'send', () => { go('home'); call('app.submit', { text: query.trim() }) }] as any] : found, i = Math.min(at, rows.length - 1)
+  const q = query.trim().toLowerCase(), found = all.filter(a => a[0].toLowerCase().includes(q)), rows = q ? [...found, [`Ask Jarvis “${query.trim()}”`, 'send', () => { go('home'); call('app.submit', { text: query.trim() }).then(r => { if (r?.chat) loadTalk(r.chat) }).catch(complain) }] as any] : found, i = Math.min(at, rows.length - 1)
   const run = (row: any) => { close(); row[2]() }
   return <Over close={close} class="palette" label="Search"><input value={query} placeholder="Go to, or ask Jarvis" aria-label="Search" onInput={e => { find(e.currentTarget.value); move(0) }} onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); move((i + 1) % rows.length) } if (e.key === 'ArrowUp') { e.preventDefault(); move((i - 1 + rows.length) % rows.length) } if (e.key === 'Enter') run(rows[i]) }} />
     <div class="opts" role="listbox">{rows.map((r: any, k: number) => <button type="button" role="option" aria-selected={k === i} key={r[0]} onMouseMove={() => move(k)} onClick={() => run(r)}><Icon name={r[1]} />{r[0]}{r[3] && <kbd>{r[3]}</kbd>}</button>)}</div></Over>
@@ -42,8 +42,8 @@ function panels() {
 }
 let core: Core
 function place() {
-  const w = innerWidth, h = innerHeight, rail = wide.value ? 204 : 64, welcome = !!setup.value, home = page.value === 'home' && !welcome, track = !!live.value.track
-  const x = welcome ? w * .235 : home ? rail + (w - rail) / 2 : rail > 100 ? 36 : 32, y = welcome ? h * .47 : home ? h * (track ? .355 : .385) : 46, size = welcome ? Math.min(w * .19, h * .27) : home ? Math.min((w - rail) * .235, h * (track ? .2 : .235)) : 15
+  const w = innerWidth, h = innerHeight, rail = wide.value ? 204 : 64, welcome = !!setup.value, home = page.value === 'home' && !welcome, track = !!live.value.track, talking = home && talk.value.messages.length > 0
+  const x = welcome ? w * .235 : home ? rail + (w - rail) / 2 : rail > 100 ? 36 : 32, y = welcome ? h * .47 : talking ? Math.max(92, h * .135) : home ? h * (track ? .355 : .385) : 46, size = welcome ? Math.min(w * .19, h * .27) : talking ? Math.min(74, h * .085) : home ? Math.min((w - rail) * .235, h * (track ? .2 : .235)) : 15
   core.place = { x, y, size }
   document.body.style.setProperty('--cx', x + 'px'); document.body.style.setProperty('--cy', y + 'px')
   document.getElementById('backdrop')!.style.opacity = home || welcome ? '1' : '.55'
@@ -78,7 +78,7 @@ function App() {
         <button type="button" class="nav" title="Settings" aria-current={page.value === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="settings" /><span class="word">Settings</span></button></div></div>
     <main style="position:relative;min-width:0" key={page.value}><Page /></main>
     <div style="position:absolute;left:var(--rail);right:0;bottom:0;top:0;pointer-events:none"><div style="display:contents"><div style="pointer-events:auto"><Player /></div><div style="pointer-events:auto"><Queue /><Found /></div></div></div>
-    <Importer /><Dialogs /><Palette /><Toasts /></div>
+    <Importer /><Connect /><Dialogs /><Palette /><Toasts /></div>
 }
 
 connect(() => {

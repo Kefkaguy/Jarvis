@@ -80,7 +80,7 @@ def browse(app, provider, value):
             if not cancelled.is_set():
                 status.setText(f"{count:,} new credits saved to Library. Choose a track to find a recording.")
             app.surface.refresh_catalog()
-        app.job(lambda: library.save((r["artist"], r["title"]) for r in rows), saved, failed)
+        app.job(lambda: library.save(((r["artist"], r["title"]) for r in rows), account=True), saved, failed)
 
     def loaded(result):
         nonlocal listing

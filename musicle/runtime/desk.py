@@ -4,6 +4,7 @@ import base64
 import json
 import re
 import tempfile
+import time
 from PySide6.QtWidgets import QFileDialog
 import conversation
 import f5_voice
@@ -16,9 +17,9 @@ from assets import PACKAGED
 from files import Files, spawn
 from rpc import Problem, method
 
-FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=False, learn=False, awareness=True,
+FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True,
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False, idle_split=True)
-NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), voice_volume=(100, 20, 100))
+NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
@@ -32,7 +33,21 @@ class Desk(Files):
 
     @method(window=True)
     def submit(self, text):
-        self.a.heard(text, typed=True)
+        return self.a.typed_in(text)
+
+    @method(window=True)
+    def fresh(self):
+        """A new conversation on the command page and for the voice."""
+        self.a.interrupt()
+        self.a.new_thread()
+        self.a.volume()
+
+    @method(window=True)
+    def carry_on(self, chat):
+        """What is said next belongs to this conversation."""
+        self.a.chats.write("update chats set used=? where id=?", time.time(), chat)
+        self.a.thread, self.a.opener = chat, None
+        self.a.prefs.setValue("ui/thread", chat)
 
     @method(window=True)
     def interrupt(self):
@@ -164,7 +179,8 @@ class Desk(Files):
             elif what == "activity":
                 a.presence.reset()
             elif what == "chat":
-                a.history.clear()
+                a.new_thread()
+                a.chats.write("delete from chats where spoken=1")
         else:
             raise Problem("Unknown kind of memory")
         a.surface.update()
@@ -180,6 +196,16 @@ class Desk(Files):
             self.a.enforce_family()
         now = self.a.brain.call("family")
         return dict(track=track["title"], on=track["id"] in now["ids"], active=now["on"])
+
+    @method
+    def taste(self):
+        """What the library says about the listener."""
+        import taste
+        return dict(taste.profile(self.a.listener), busy=self.a.tasting, done=self.a.tasted[0], whole=self.a.tasted[1])
+
+    @method(window=True)
+    def mood(self, mood):
+        self.a.play_mood(mood[:80])
 
     def refreshed(self):
         self.a.view.bridge.later(self.a.surface.update)

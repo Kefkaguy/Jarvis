@@ -44,6 +44,17 @@ def closer(samples, rate, pause=.24):
     return x[:min(len(x), loud[-1] + int(rate * pause))] if len(loud) else x
 
 
+def short(text, most=330):
+    """The beginning of a written answer, for saying it aloud. Nobody wants a page read to them unasked."""
+    text = readable(re.sub(r"\s*\[\d{1,2}\]", "", text))
+    out = ""
+    for piece in sentences(text):
+        if out and len(out) + len(piece) > most:
+            break
+        out += (" " if out else "") + piece
+    return out
+
+
 def readable(text):
     """Written Markdown as something that can be said."""
     text = re.sub(r"```.*?(```|$)", " ", text, flags=re.S)

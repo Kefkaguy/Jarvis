@@ -7,6 +7,7 @@ import threading
 from conversation import infer
 import apps
 import localai
+import sight
 import russian
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog
@@ -61,7 +62,7 @@ class Surface(QObject):
             return "error"
         if a.waiting and a.acting:
             return "acting"
-        if a.waiting or a.transcribing or a.rendering:
+        if a.waiting or a.transcribing or a.rendering or a.thread in a.chats.running:
             return "thinking"
         if not a.api:
             return "loading"
@@ -80,13 +81,15 @@ class Surface(QObject):
             return
         phase = self.phase()
         busy = a.status.rstrip("…") if a.waiting or a.transcribing or a.status.startswith("●") else ""
+        if a.thread in a.chats.running:
+            busy = a.step or "Thinking"
         title = ("Listening" if phase == "listening" else "Speaking" if phase == "speaking" else "Loading the model" if a.model_busy
                  else busy.lstrip("● ") if busy else "Waking up" if not a.api
                  else "Go on, I'm listening" if a.ear and not a.ear.once and a.ear.is_open()
                  else "No model is switched on" if phase == "asleep" else "Say what you need")
         wake = "off" if not a.ear or a.ear.once else "on" if a.ear.ready and a.api else "starting"
         bands = a.ear.bands if a.ear and a.capturing else a.bands if a.speaking else []
-        data = dict(title=title, line=a.answer, wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
+        data = dict(title=title, line=a.answer, thread=a.thread_now(), wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
                     ready=bool(a.api), suspended=False, model=a.model_name, chatOn=a.model_on, task=a.status if phase == "acting" else "",
                     track=a.curr["title"] if a.curr else "", artist=a.curr["artist"] if a.curr else "",
                     position=a.position, duration=a.duration, volume=a.level, play=a.play_label, saved=a.saved, video=a.video.isVisible(),
@@ -138,9 +141,14 @@ class Surface(QObject):
                 sessions.setdefault(entry["date"][:10], []).append(
                     [entry["body"], "You told Jarvis · " + entry["date"][11:16], "Remove", "forget", entry["id"]])
                 continue
-            page = {"chat": "Chat", "note": "Notes"}.get(kind, "Scheduled")
-            pages[page].append([entry["body"], entry["date"] + " · " + kind, "Remove", "forget", entry["id"]])
-            if kind == "note":
+            if kind == "seen":
+                sessions.setdefault(entry["date"][:10], []).append(
+                    [entry["body"][:1].upper() + entry["body"][1:], "Seen on your screen · " + entry["date"][11:16], "Remove", "forget", entry["id"]])
+                continue
+            page = {"chat": "Chat", "note": "Notes", "learned": "Notes"}.get(kind, "Scheduled")
+            said = {"learned": "picked up from what you said"}.get(kind, kind)
+            pages[page].append([entry["body"], entry["date"] + " · " + said, "Remove", "forget", entry["id"]])
+            if page == "Notes":
                 notes.append(entry["body"][:72])
 
         songs = []
@@ -169,7 +177,7 @@ class Surface(QObject):
         def app_row(app):
             seen.update((app["exe"], app["name"].lower()))
             activity = self.assigned.get(app["exe"]) or self.assigned.get(app["name"].lower())
-            return [app["name"], activity or "No activity set", "Change" if activity else "Set activity", "assign", app["exe"]]
+            return [app["name"], activity or sight.about(app["name"]) or "No activity set", "Change" if activity else "Set activity", "assign", app["exe"]]
 
         pages["Apps"].append(head(f"Open now · {len(running)}"))
         pages["Apps"].extend(app_row(app) for app in running)
@@ -377,6 +385,9 @@ class Surface(QObject):
             return
         elif key=="typing":
             a.presence.quiet_since = time.monotonic()
+            if time.monotonic() - a.typed_at > 20:      # by the time it is sent he has already looked
+                a.typed_at = time.monotonic()
+                a.sight.start()
             return
         elif key=="record":
             return a.record()

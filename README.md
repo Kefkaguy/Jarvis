@@ -12,8 +12,8 @@ Run `Jarvis-Setup.exe`. The launcher looks at your PC, recommends a model, downl
 
 | Page | For |
 |---|---|
-| Command | Talking, typing orders, what is going on now |
-| Conversations | Long written answers, code, files, pictures, history, search, export |
+| Command | Talking and typing, the running conversation, what is going on now |
+| Conversations | The same conversations with files, pictures, history, search and export |
 | Memory | Notes, reminders, activity, apps, music taste. View, change, erase, export |
 | Music | Library, playlists, player, radio |
 | Models | What he thinks with, measuring, discovering, adding, removing, repairing |
@@ -28,7 +28,7 @@ He asks before spending money, never types passwords or card numbers, does not s
 
 ## The internet is used for
 
-Music and videos, searches, pages and weather you ask for, and downloads. Speech, conversations, files and pictures are not sent anywhere.
+Music and videos, weather, downloads, and web searches when an answer needs them. For that, Jarvis writes short search words from your question. If you ask what a picture shows, those words can describe it, the picture itself stays here. The names of programs he does not know and of artists in your library are looked up once. What he sees on your screen is never searched for or sent. Speech, conversations, files and pictures stay on this PC.
 
 ## Developers
 

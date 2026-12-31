@@ -138,6 +138,35 @@ div:first-child>.group:first-child,.split .group:first-child{margin-top:0}
 .talk svg{width:19px;height:19px}.talk:hover{background:#ffffff20}.talk.on{background:var(--ion);color:#05111a}
 .playing .command{bottom:104px}.playing .home aside{bottom:186px}
 
+.home.talking aside{display:none}
+.home.talking .now{padding-top:2px}.home.talking .now h1{font-size:19px;color:var(--silver)}.home.talking .now p{margin-top:6px;font-size:14px}
+.talkflow{position:absolute;left:0;right:0;top:max(196px,calc(13.5vh + 128px));bottom:104px;overflow:auto;scrollbar-gutter:stable both-edges;padding:22px 40px 30px;mask:linear-gradient(transparent,#000 26px,#000 calc(100% - 26px),transparent);animation:fade .4s}
+.talkflow>div{max-width:680px;margin:0 auto}
+.playing .talkflow{bottom:174px}
+.home .both{position:absolute;right:28px;top:56px;display:flex;gap:4px}
+.step{animation:enter .3s cubic-bezier(.2,.8,.2,1);min-height:26px}
+
+/* where it comes from */
+.cite{display:inline-block;min-width:15px;height:15px;padding:0 4px;margin:0 1px 0 3px;border-radius:5px;background:var(--ion-dim);color:var(--ion);font:380 9.5px/15px var(--mono);text-align:center;vertical-align:2px;user-select:none;transition:background var(--quick),color var(--quick)}
+.cite:hover:not(:disabled){background:var(--ion);color:#05111a}.cite:disabled{opacity:.7}
+.sources{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:14px;font-size:13px}
+.sources button{display:flex;align-items:center;gap:8px;height:28px;max-width:200px;padding:0 10px;border-radius:8px;background:var(--veil);box-shadow:inset 0 0 0 1px var(--edge);color:var(--silver);transition:color var(--quick),background var(--quick)}
+.sources button:hover{color:var(--bone);background:var(--veil2)}.sources .mono{color:var(--ion)}.sources>.dim{margin-right:4px}
+.seen{margin-top:12px;font-size:13px;color:var(--ash)}.seen summary{cursor:pointer;width:max-content}.seen summary:hover{color:var(--silver)}
+.seen>div{margin-top:8px;padding-left:14px;box-shadow:inset 1.5px 0 var(--steel);user-select:text}.seen p{color:var(--silver);font-size:13px}.seen p+p{margin-top:4px}
+
+/* taste */
+.taste{padding:0 0 26px;margin-bottom:26px;border-bottom:1px solid var(--edge)}
+.taste .two{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:14px}
+@media(max-width:1060px){.taste .two{grid-template-columns:1fr;gap:20px}}
+.share{display:grid;grid-template-columns:120px 1fr 38px;gap:14px;align-items:center;height:28px;color:var(--silver)}.share .mono{text-align:right}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{height:32px;padding:0 13px;border-radius:9px;background:var(--veil2);color:var(--silver);transition:color var(--quick),background var(--quick)}
+.chips button:hover{color:var(--bone);background:#ffffff1f}
+.ways{margin:16px 0 0;padding:0;list-style:none;counter-reset:way}
+.ways li{counter-increment:way;position:relative;padding:14px 0 14px 34px;border-top:1px solid var(--edge);color:var(--silver)}
+.ways li:before{content:counter(way);position:absolute;left:4px;top:15px;font:350 12px var(--mono);color:var(--ion)}.ways .btn{margin-top:10px;color:var(--bone)}.ways .btn.main{color:#0a0b0d}
+
 /* conversation */
 /* The row may not grow with the conversation, or the message box leaves the window */
 .chat{display:grid;grid-template-columns:252px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}

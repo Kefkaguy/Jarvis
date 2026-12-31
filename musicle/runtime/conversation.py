@@ -3,7 +3,7 @@
 import json, msvcrt, requests, threading, time, subprocess
 import ctypes as ct
 from ctypes import wintypes as wt
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from assets import HOME, PROGRAM
 import localai
 import re
@@ -199,8 +199,8 @@ def boot(idle=False, passive=False):
                     args[spot:spot + 2] = ["-fit", "off"] + (
                         ["-ngl", "999", "-ncmoe", str(min(model["layers"], model["layers"] + 1 - layers))] if model["experts"] and layers
                         else ["-ngl", str(layers)])
-                    args[args.index("-c") + 1] = "36864"
-                    args[args.index("-np") + 1] = "3"  # talking, tasks, looking
+                    args[args.index("-c") + 1] = "49152"
+                    args[args.index("-np") + 1] = "4"  # talking, tasks, looking and long answers, quiet work in the background
                     args[args.index("-t") + 1] = "8"
                     args[args.index("-m") + 1] = model["path"]
                     args[args.index("--alias") + 1] = "front"
@@ -226,18 +226,26 @@ def boot(idle=False, passive=False):
 SPOKEN = re.compile(r'"action"\s*:\s*"(\w+)"\s*,\s*"reply"\s*:\s*("(?:[^"\\]|\\.)*")')
 
 
-def turn(task, data, schema, on_reply=None, max_tokens=300, temperature=0.3, passive=False):
+def turn(task, data, schema, on_reply=None, max_tokens=300, temperature=0.3, passive=False, slot=0):
     """One constrained answer to one block of data."""
     return chat([dict(role="system", content=task),
                  dict(role="user", content=json.dumps(data, ensure_ascii=False))],
-                schema, on_reply, max_tokens, temperature, passive=passive)
+                schema, on_reply, max_tokens, temperature, slot=slot, passive=passive)
 
 
 def chat(messages, schema, on_reply=None, max_tokens=300, temperature=0.3, slot=0, passive=False):
     """One constrained answer. on_reply(action, reply) fires once the spoken line
-    is complete, while the rest of the plan is still being generated."""
-    with session():
-        headers = boot(passive=passive)
+    is complete, while the rest of the plan is still being generated.
+    Only talking and tasks (slots 0 and 1) hold the lock. Looking and quiet work must never make speech wait."""
+    if slot > 1:
+        with session():
+            headers = boot(passive=passive)
+        held = nullcontext()
+    else:
+        held = session()
+    with held:
+        if slot <= 1:
+            headers = boot(passive=passive)
         with local.post(
             URL + "/v1/chat/completions",
             headers=headers,

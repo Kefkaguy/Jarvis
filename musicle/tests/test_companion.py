@@ -147,7 +147,7 @@ class Activity(unittest.TestCase):
 
     def test_typed_orders_need_no_voice_service(self):
         from desktop import App
-        host = Mock(api=None, joins="", turn=1, history=[], locations=[], level=5, user_paused=False)
+        host = Mock(api=None, joins="", turn=1, locations=[], level=5, user_paused=False)
         host.chat_available.return_value = True
         host.presence.context.return_value = {}
         with patch("desktop.playlists.looks_like", return_value=False):
@@ -175,13 +175,13 @@ class Activity(unittest.TestCase):
         from desktop import App
         state = presence.Presence()
         state.quiet_since -= 200
-        host = SimpleNamespace(turn=1, presence=state, history=[], say=Mock(), enabled=lambda key: True,
+        host = SimpleNamespace(turn=1, presence=state, so_far=list, opener=None, say=Mock(), enabled=lambda key: True,
                                can_offer=lambda: True, job=Mock())
         App.offer(host, {})
         host.turn += 1
         host.job.call_args.args[1]("A question")
         host.say.assert_not_called()
-        self.assertFalse(host.history)
+        self.assertIsNone(host.opener)
         self.assertFalse(state.generating)
 
 

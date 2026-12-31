@@ -1,6 +1,6 @@
 """Library transfer and local feedback are intentionally independent."""
 
-import sqlite3, json, csv, time, hashlib, math
+import sqlite3, json, csv, time, hashlib, io, math, zipfile
 from collections import Counter
 from assets import HOME
 from pathlib import Path
@@ -21,6 +21,8 @@ def db():
               plays integer,primary key(listener,source,artist,title))""")
     c.execute("""create index if not exists disliked_credits on votes(listener,artist collate nocase,
               title collate nocase) where vote < 0""")
+    # Songs copied through a service's own interface. Its rules keep them away from the model, so they are only listed and played.
+    c.execute("create table if not exists from_accounts(artist text,title text,primary key(artist,title))")
     try:
         with c:
             yield c
@@ -28,13 +30,15 @@ def db():
         c.close()
 
 
-def save(rows):
+def save(rows, account=False):
+    rows = [(a.strip(), t.strip()) for a, t in rows if a and t]
     with db() as c:
-        c.executemany(
-            "insert or ignore into library values(?,?,null)",
-            [(a.strip(), t.strip()) for a, t in rows if a and t],
-        )
-        return c.total_changes
+        if account:
+            c.executemany("""insert or ignore into from_accounts select ?1,?2
+                             where not exists(select 1 from library where artist=?1 and title=?2)""", rows)
+        before = c.total_changes
+        c.executemany("insert or ignore into library values(?,?,null)", rows)
+        return c.total_changes - before
 
 
 def imported():
@@ -102,51 +106,79 @@ def personalize(listener, rows, activity=None):
 
 def export_rows(path):
     """Read only music credits and coarse listening evidence from a file chosen by the listener."""
+    kind = Path(path).suffix.lower()
+    if kind == ".zip":
+        yield from archive_rows(path)
+        return
     with Path(path).open(encoding="utf-8-sig") as f:
-        if Path(path).suffix.lower() == ".csv":
-            entries = csv.DictReader(f)
+        yield from file_rows(f, kind)
+
+
+def archive_rows(path):
+    """The archive Spotify and Google send, as it is. Only its music lists are read, nothing is unpacked to the disk."""
+    found = 0
+    with zipfile.ZipFile(path) as whole:
+        for info in whole.infolist():
+            kind = Path(info.filename).suffix.lower()
+            if info.is_dir() or kind not in (".json", ".csv") or info.file_size > 300_000_000:
+                continue
+            try:
+                with whole.open(info) as raw:
+                    for row in file_rows(io.TextIOWrapper(raw, encoding="utf-8-sig"), kind):
+                        found += 1
+                        yield row
+            except (ValueError, KeyError, TypeError, AttributeError, IndexError, csv.Error):   # address books, payments and the like look different
+                continue
+    if not found:
+        raise ValueError("There are no songs in that archive. For Google choose YouTube and YouTube Music, with the history as JSON.")
+
+
+def file_rows(f, kind):
+    if kind == ".csv":
+        entries = csv.DictReader(f)
+    else:
+        data = json.load(f)
+        if isinstance(data, list):
+            entries = data
+        elif isinstance(data, dict):
+            entries = list(data.get("tracks") or [])
+            for playlist in data.get("playlists") or [data]:
+                if isinstance(playlist, dict):
+                    entries.extend(playlist.get("items") or [])
         else:
-            data = json.load(f)
-            if isinstance(data, list):
-                entries = data
-            elif isinstance(data, dict):
-                entries = list(data.get("tracks") or [])
-                for playlist in data.get("playlists") or [data]:
-                    if isinstance(playlist, dict):
-                        entries.extend(playlist.get("items") or [])
-            else:
-                raise ValueError("Choose a music history or playlist export.")
-        for entry in entries:
-            if not isinstance(entry, dict):
+            raise ValueError("Choose a music history or playlist export.")
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        item = entry.get("track") if isinstance(entry.get("track"), dict) else entry
+        artist = (item.get("master_metadata_album_artist_name") or item.get("artistName") or
+                  item.get("Artist Name(s)") or item.get("Artist") or item.get("artist") or
+                  item.get("Artist Name 1") or item.get("Artist names") or item.get("Artist Names") or
+                  item.get("Channel Title"))
+        title = (item.get("master_metadata_track_name") or item.get("trackName") or
+                 item.get("Track Name") or item.get("Song Title") or item.get("Song title") or item.get("Title") or item.get("title") or
+                 item.get("Video Title") or item.get("track"))
+        # Takeout watch history mixes videos and songs. Restrict it to Music links or Topic channels.
+        if item.get("subtitles") and isinstance(title, str):
+            subtitles = item["subtitles"]
+            if not isinstance(subtitles, list) or not isinstance(subtitles[0], dict):
                 continue
-            item = entry.get("track") if isinstance(entry.get("track"), dict) else entry
-            artist = (item.get("master_metadata_album_artist_name") or item.get("artistName") or
-                      item.get("Artist Name(s)") or item.get("Artist") or item.get("artist") or
-                      item.get("Channel Title"))
-            title = (item.get("master_metadata_track_name") or item.get("trackName") or
-                     item.get("Track Name") or item.get("Title") or item.get("title") or
-                     item.get("Video Title") or item.get("track"))
-            # Takeout watch history mixes videos and songs. Restrict it to Music links or Topic channels.
-            if item.get("subtitles") and isinstance(title, str):
-                subtitles = item["subtitles"]
-                if not isinstance(subtitles, list) or not isinstance(subtitles[0], dict):
-                    continue
-                channel = subtitles[0].get("name") or ""
-                if not isinstance(channel, str):
-                    continue
-                if not (str(item.get("titleUrl", "")).startswith("https://music.youtube.com/")
-                        or channel.endswith(" - Topic")):
-                    continue
-                artist = channel.removesuffix(" - Topic")
-                title = title.removeprefix("Watched ")
-            if not isinstance(artist, str) or not isinstance(title, str):
+            channel = subtitles[0].get("name") or ""
+            if not isinstance(channel, str):
                 continue
-            artist, title = artist.strip(), title.strip()
-            if not artist or not title:
+            if not (str(item.get("titleUrl", "")).startswith("https://music.youtube.com/")
+                    or channel.endswith(" - Topic")):
                 continue
-            ms = entry.get("ms_played", entry.get("msPlayed"))
-            heard = ms is None or (isinstance(ms, (int, float)) and ms >= 30000)
-            yield artist, title, int(heard and entry.get("skipped") is not True)
+            artist = channel.removesuffix(" - Topic")
+            title = title.removeprefix("Watched ")
+        if not isinstance(artist, str) or not isinstance(title, str):
+            continue
+        artist, title = artist.strip(), title.strip()
+        if not artist or not title:
+            continue
+        ms = entry.get("ms_played", entry.get("msPlayed"))
+        heard = ms is None or (isinstance(ms, (int, float)) and ms >= 30000)
+        yield artist, title, int(heard and entry.get("skipped") is not True)
 
 
 def import_exports(paths, listener=None):
@@ -159,6 +191,7 @@ def import_exports(paths, listener=None):
                 counts[artist, title] += heard
             if not counts:
                 raise ValueError(f"No music credits in {Path(path).name}. Choose a file with artist and title fields.")
+            c.executemany("delete from from_accounts where artist=? and title=?", list(counts))     # now it is the listener's own data
             before = c.total_changes
             c.executemany("insert or ignore into library values(?,?,null)", counts.keys())
             added += c.total_changes - before

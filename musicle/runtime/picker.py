@@ -162,6 +162,20 @@ def desktop_pick(plan, listener, recent, learn):
                 match = find_song(seed["title"], seed["artist"], blocked)
                 if match and match["id"] not in recent:
                     return dict(id=match["id"], artist=seed["artist"], title=match["title"], source="History")
+        if not game:
+            # The listener's own music comes first. Only when nothing there suits, the public playlists are asked.
+            import taste as own
+            try:
+                rows, _ = own.suggest(query, listener, recent, blocked)
+            except (ValueError, OSError, KeyError, RuntimeError):
+                rows = []
+            tried = 0
+            while rows and tried < 3:
+                pick = own.choose(rows)
+                rows, tried = [r for r in rows if r is not pick], tried + 1
+                hit = pick if pick["id"] else find_song(pick["title"], pick["artist"], blocked)
+                if hit:
+                    return dict(id=hit["id"], artist=pick["artist"], title=pick["title"], source="Library", rest=rows[:8])
         taste = {}
         if learn and not game:
             for name, weight in artist_weights(listener, plan["context"]).items():

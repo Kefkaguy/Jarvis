@@ -7,15 +7,20 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from contextlib import nullcontext
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 import chats
 import conversation
+import library
 import localai
+import look
+import research
 import rpc
+import taste
 import updates
 
 
@@ -58,10 +63,11 @@ class Conversations(unittest.TestCase):
         if data["kind"] == "done":
             self.finished.set()
 
-    def say(self, text, words=("Good ", "evening."), wait=0, deed=False, **more):
+    def say(self, text, words=("Good ", "evening."), wait=0, deed=False, kind="answer", **more):
         self.finished.clear()
         with patch.object(conversation.local, "post", lambda *a, **k: self.sent.append(k["json"]) or Answer(words, wait)), \
-             patch.object(conversation, "turn", lambda *a, **k: json.dumps(dict(deed=deed))):
+             patch.object(conversation, "turn", lambda *a, **k: json.dumps(dict(
+                 kind="deed" if deed else kind, request=text, queries=["query"] if kind == "search" else [], activity=""))):
             self.sent = []
             done = self.chats.send(text, **more)
             if not deed:
@@ -131,6 +137,103 @@ class Conversations(unittest.TestCase):
         prompt = self.chats.prompt(chat)
         self.assertLess(sum(chats.tokens(m["content"]) for m in prompt), chats.ROOM - chats.ANSWER + 50)
         self.assertTrue(prompt[-1]["content"].startswith("29 "))
+
+    def test_found_pages_stand_beside_the_question(self):
+        page = research.Source("Best anime", "https://a.example/x", text="Frieren was the best anime of 2026.", number=1, used=[(0, "Frieren was the best anime of 2026.")])
+        with patch.object(research, "look", lambda question, queries, step, stop: step("Searching") or [page]):
+            chat = self.say("search the best anime", ["Frieren [1]. ", "Naruto Shippuden [1]."], kind="search")
+        self.assertIn("Frieren was the best", self.sent[0]["messages"][-1]["content"])
+        last = self.chats.open(chat)["messages"][-1]
+        self.assertEqual(last["body"], "Frieren[1]. Naruto Shippuden.")      # the page says nothing about the second name
+        self.assertEqual(last["facts"]["sources"][0]["site"], "a.example")
+        self.assertIn("step", [e["kind"] for e in self.events])
+
+    def test_the_screen_is_never_searched(self):
+        self.chats.sight = Mock(allowed=lambda: True)
+        picture = dict(kind="picture", name="Editor", data="data:image/jpeg;base64,AA")
+        with patch.object(self.chats, "view", lambda: (picture, "doing: writing SecretProject")), \
+             patch.object(research, "look", side_effect=AssertionError("searched")), patch.object(research, "find", side_effect=AssertionError):
+            chat = self.say("what am i doing", kind="screen")
+        self.assertEqual(self.chats.open(chat)["messages"][-1]["body"], "Good evening.")
+        self.assertEqual(self.sent[0]["messages"][-1]["content"][1]["type"], "image_url")
+
+    def test_spoken_words_are_the_same_conversation(self):
+        chat = self.chats.begin_thread("open steam")
+        self.chats.outcome(chat, "Good evening, sir. Is there anything you need?", deed=False, checkin=True)
+        self.chats.heard(chat, "open steam")
+        self.chats.outcome(chat, "One moment.")
+        self.chats.annotate(self.chats.outcome(chat, "Done, sir.", more=True), did="opened Steam")
+        said = self.chats.exchanges(chat)
+        self.assertTrue(said[0]["checkin"])
+        self.assertEqual((said[1]["user"], said[1]["assistant"], said[1]["did"]), ("open steam", "One moment. Done, sir.", "opened Steam"))
+        self.say("thanks", chat=chat)
+        self.assertIn("Done, sir.", [m["content"] for m in self.sent[0]["messages"]])
+        self.chats.spoken = lambda: False
+        self.chats.tidy()
+        self.assertEqual(self.chats.list(), [])
+
+
+class Research(unittest.TestCase):
+    def test_reading_and_choosing(self):
+        page = b"<html><nav>menu menu</nav><main><h1>Whales</h1><p>" + b"The blue whale is the largest animal that ever lived on this planet. " * 8 + b"</p><script>bad()</script></main></html>"
+        text = research.extract(page)
+        self.assertIn("largest animal", text)
+        self.assertNotIn("bad()", text)
+        self.assertNotIn("menu", text)
+        whales, cars = research.Source("Whales", "https://a.example", text=text), research.Source("Cars", "https://b.example", text="Cars have wheels. " * 40)
+        used = research.gather([cars, whales], "largest whale", room=200)
+        self.assertEqual([s.title for s in used], ["Whales"])
+        self.assertGreater(research.fitting(research.Source("Best anime of 2026", "https://a"), "best anime 2026"), .9)
+        self.assertEqual(research.fitting(research.Source("Best Buy", "https://bestbuy.com"), "best anime 2026"), 0)
+
+    def test_the_home_network_stays_closed(self):
+        for url in ("http://127.0.0.1:8778/v1", "http://192.168.0.1/", "file:///C:/x"):
+            with self.assertRaises(ValueError):
+                research.fetch(url)
+
+    def test_citations_are_checked(self):
+        a, b = (research.Source(t, "https://x.example", text=t, number=n) for n, t in ((1, "Tokyo hosts the Olympics"), (2, "Paris won in 1998")))
+        self.assertEqual(research.checked("Paris won in 1998 [1], they say.", [a, b]), "Paris won in 1998[2], they say.")
+        self.assertEqual(research.checked("Berlin and Hamburg won [2].", [a, b]), "Berlin and Hamburg won.")
+
+    def test_names_in_pictures_need_evidence(self):
+        seen = dict(visible_text="+1  +9,999", shows="", style="", name="Camera Life", name_from="written", asks_identity=True, searches=[])
+        self.assertEqual(look.grounded(dict(seen))["name"], "")
+        self.assertEqual(look.grounded(dict(seen), "CAMERA LIFE")["name"], "Camera Life")
+
+
+class Taste(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.enterContext(patch.object(library, "HOME", self.root))
+
+    def test_exports_as_they_come(self):
+        path = self.root / "my_spotify_data.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("Spotify Account Data/YourLibrary.json", json.dumps(dict(tracks=[dict(artist="Burial", album="Untrue", track="Archangel")])))
+            z.writestr("Spotify Account Data/StreamingHistory_music_0.json", json.dumps([dict(artistName="Boards of Canada", trackName="Roygbiv", msPlayed=90000)] * 3))
+            z.writestr("Spotify Account Data/Payments.json", json.dumps(dict(card="none")))
+            z.writestr("Spotify Account Data/Identity.json", json.dumps([1, 2]))
+        self.assertEqual(library.import_exports([path], "me")[0], 2)
+        self.assertEqual(taste.plays("me")["Boards of Canada", "Roygbiv"], 3)
+        with zipfile.ZipFile(self.root / "other.zip", "w") as z:
+            z.writestr("a.json", "{}")
+        with self.assertRaises(ValueError):
+            library.import_exports([self.root / "other.zip"])
+
+    def test_own_songs_for_a_mood(self):
+        library.save([("Brian Eno", "An Ending"), ("Scooter", "Fire"), ("A", "1"), ("B", "2"), ("C", "3")])
+        library.save([("Signed In", "Song")], account=True)
+        facts = {"An Ending": ("ambient", ["ambient", "calm"], 1), "Fire": ("hardcore", ["party", "energetic"], 5)}
+        judged = lambda rows, genres: {r: dict(zip(("genre", "moods", "energy"), facts.get(r[1], ("pop", ["happy"], 3))), sure=True) for r in rows}
+        with patch.object(taste, "wikidata", lambda names: {}), patch.object(taste, "judge", judged):
+            self.assertTrue(taste.analyse(rest=0))
+        self.assertEqual(taste.missing(), [])
+        self.assertNotIn("Signed In", [s["artist"] for s in taste.songs()])      # what a sign-in showed is never studied
+        calm = dict(moods=["calm"], low=1, high=2, genres=[], never=["party"])
+        with patch.object(taste, "wish", lambda request: calm):
+            self.assertEqual([s["title"] for s in taste.suggest("something calm")[0]], ["An Ending"])
+        self.assertIn("ambient", [g["name"] for g in taste.profile()["genres"]])
 
 
 class Backups(unittest.TestCase):

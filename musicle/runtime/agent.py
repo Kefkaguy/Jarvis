@@ -578,8 +578,16 @@ class Agent:
         self.recent = (self.recent + [[f"looked up {query}: {told['reply'][:120]}"]])[-3:]
         return dict(reply=told["reply"], follow=False, music=None)
 
-    def look_up_now(self, query, message):
-        return self.tell_now(message, web.search(query), query) if permissions.rule("search") == "on" else None
+    def look_up_now(self, query, message, said=(), progress=lambda text: None, stop=lambda: False):
+        """Search, read the best pages and tell the answer in a sentence or two. The sources go along for the conversation."""
+        if permissions.rule("search") != "on":
+            return None
+        import research
+        reply, sources = research.brief(message, [query], said, progress, stop)
+        if not reply:
+            return None
+        self.recent = (self.recent + [[f"looked up {query}: {reply[:120]}"]])[-3:]
+        return dict(reply=reply, follow=False, music=None, sources=sources)
 
     def weather_now(self, place, message):
         return self.tell_now(message, web.weather(place), "weather in " + place) if place and permissions.rule("weather") == "on" else None

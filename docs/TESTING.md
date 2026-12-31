@@ -6,6 +6,21 @@ Done on 31 December 2026 on Windows 11, Core Ultra 7 265F, 32 GB, RTX 5060 Ti 16
 
 59 tests in `musicle/tests`: downloads against an unreliable local server (pause, resume, restart, cut connection, damaged file, missing file, full drive, waiting parts), recommendation, hardware checks, conversations, backups, bridge, speech pieces, permissions, model discovery and switching, desktop companion.
 
+## Understanding, 3.0
+
+Measured on 31 December 2026 with Qwen3.5 9B on an RTX card, 65 to 70 tokens a second.
+
+| Test | Result |
+|---|---|
+| 23 short or ambiguous messages (yeah, do it, it has, no something darker, two languages) | 23 routed as meant, 0.7 s each |
+| "Can you search up best animes in 2026" | First word after 6 to 10 s, sources from Collider, CBR, Anime News Network |
+| Spoken "look up when gta 6 comes out", then "and on which consoles" | 6 s, then 1.3 s from the conversation |
+| A game thumbnail without a title | Says Roblox style, title not visible. A later search result was first taken for a match, which is why a quote is now required |
+| "What am I doing right now", spoken | 1.0 s, from the window in front |
+| "Play something calm", library of 200 songs | A calm song from the library, 3 s |
+
+Mood and genre come from a language model that knows artists and titles, it does not hear the songs. Some judgements will be wrong. "Not for me" keeps a song away.
+
 ## Installation
 
 | Check | Result |

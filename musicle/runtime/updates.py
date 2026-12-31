@@ -17,13 +17,21 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "2.0.3"
+VERSION = "3.0.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json")
 NOTES = [
+    dict(version="3.0.0", title="He understands", items=[
+        "One conversation everywhere: the command page, the voice and Conversations share it, so yes, do it and the second one are understood",
+        "He searches the web, reads the best pages and answers with numbered sources you can open",
+        "Pictures are described from what can be seen. A name he cannot read or prove stays open instead of being guessed",
+        "He looks at the window in front when you call him, looks up programs he does not know, and notes every few hours what you were doing",
+        "He knows genre, mood and energy of the songs in your library and plays from it first",
+        "The data export of Spotify or Google can be imported as it comes",
+        "He keeps lasting facts you mention. All of it can be seen and removed under Memory, or switched off under Privacy"]),
     dict(version="2.0.3", title="Long conversations", items=["The message box stays in place however long a conversation gets", "Erasing starts on Cancel, so Enter alone cannot erase anything"]),
     dict(version="2.0.2", title="Better conversations", items=["Short, natural replies to small talk", "Typed orders work even while the voice is still starting", "Side panels can be closed, also with Ctrl B"]),
     dict(version="2.0.1", title="Reliable first start", items=["Voice also starts when the PC is slow right after an installation", "Quicker start of installed copies"]),

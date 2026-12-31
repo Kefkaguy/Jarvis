@@ -4,7 +4,7 @@ from pathlib import Path
 import requests, numpy as np, sounddevice as sd
 from PySide6.QtCore import Qt, QTimer, Signal, QSettings
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QSizeGrip, QApplication, QWidget, QInputDialog, QFileDialog
+from PySide6.QtWidgets import QMainWindow, QSizeGrip, QApplication, QWidget, QInputDialog, QFileDialog
 from assets import HOME
 from assistant import Brain
 from agent import Agent
@@ -15,6 +15,7 @@ from models_admin import Models
 from monitor import Monitor
 from native_style import STYLE
 from orb import Surface
+from sight import Sight
 from updates import Updates
 from view import View
 import reading
@@ -22,8 +23,10 @@ import presence
 import conversation
 import localai
 import file_search
+import permissions
 import shell
 import sound
+import taste
 import library as lib
 import playlist_import as playlists
 import video as media
@@ -84,7 +87,10 @@ class App(QMainWindow):
         self.mic_retries = 0
         self.open_words, self.joins, self.leaving = None, "", False
         self.api_process = None
-        self.history = []
+        self.opener = None          # what he said first, kept only if somebody answers
+        self.telling = None         # the turn that is being written into a conversation
+        self.taste, self.tasting, self.tasted = "", False, (0, 0)
+        self.read_out, self.step, self.typed_at, self.started = "", "", 0., time.monotonic()
         self.family_ids = None
         self.listened = 0
         self.listen_context = None
@@ -97,7 +103,6 @@ class App(QMainWindow):
         self.energy = 0.
         self.bands = []
         self.acting = self.typed = self.warm = False
-        self.chat_turn = None       # (turn, conversation) while a deed from a conversation is carried out
         self.model_name, self.model_on = "", True
         self.level = int(self.prefs.value("volume", 48))
         self.status, self.answer, self.context = "Starting…", "", ""
@@ -107,8 +112,14 @@ class App(QMainWindow):
         self.view = View("app.js", self)
         self.setCentralWidget(self.view)
         bridge = self.view.bridge
-        self.chats = Chats(bridge.emit, lambda text, chat: bridge.later(lambda: self.deed(text, chat)),
-                           lambda: self.brain.call("context", learn=False), lambda: self.prefs.value("ui/keep", 0, type=int))
+        self.thread = self.prefs.value("ui/thread", "", type=str)     # the conversation of the command page and the voice
+        online = lambda: permissions.rule("search") != "off"
+        self.sight = Sight(lambda: self.prefs.value("brain/look", True, type=bool) and permissions.rule("look") != "off", online)
+        self.chats = Chats(self.chat_event, lambda text, chat: bridge.later(lambda: self.deed(text, chat)), self.known,
+                           lambda: self.prefs.value("ui/keep", 0, type=int), self.sight, self.noticed, online,
+                           lambda: self.prefs.value("brain/savechat", True, type=bool))
+        self.chats.doing = lambda activity: self.brain.call("plan", track=None, learn=self.enabled("learn"), intent=dict(
+            action="talk", reply="", topic="", family="keep", days=0, span=1, activity=activity))
         self.models = Models(bridge.emit)
         self.monitor = Monitor(bridge.emit, lambda: self.isVisible() and not self.isMinimized())
         self.surface = Surface(self, self.view)
@@ -175,19 +186,94 @@ class App(QMainWindow):
         except (sd.PortAudioError, ValueError, KeyError):
             return []
 
+    # --- one conversation, whether it is typed or spoken
+
+    def thread_now(self):
+        """The conversation that is still going on. After half an hour of silence the next words begin a new one."""
+        return self.thread if self.thread and time.time() - self.chats.used(self.thread) < 1800 else ""
+
+    def thread_for(self, text):
+        self.thread = self.thread_now() or self.chats.begin_thread(text)
+        self.prefs.setValue("ui/thread", self.thread)
+        if self.opener:
+            words, facts = self.opener
+            self.chats.outcome(self.thread, words, deed=False, spoken=True, **facts)
+            self.opener = None
+        return self.thread
+
+    def so_far(self, chat=""):
+        """What was said, for understanding the next words."""
+        chat = chat or self.thread_now()
+        said = self.chats.exchanges(chat) if chat else []
+        if self.opener:
+            said.append(dict(user="", assistant=self.opener[0], **self.opener[1]))
+        return said
+
+    def new_thread(self):
+        self.chats.stop(self.thread)
+        self.thread, self.opener, self.answer = "", None, ""
+        self.prefs.setValue("ui/thread", "")
+
+    def typed_in(self, text):
+        """The command page is the same conversation as everything else."""
+        if playlists.looks_like(text) or not self.chat_available():
+            return self.heard(text, typed=True)
+        self.interrupt()
+        if self.thread in self.chats.running:       # new words replace an answer that is still being written
+            self.chats.stop(self.thread)
+            self.chats.running.pop(self.thread, None)
+        self.typed = True
+        self.answer = ""
+        self.volume()
+        self.read_out = self.thread_for(text)
+        return self.chats.send(text, self.read_out)
+
+    def chat_event(self, kind, data):
+        self.view.bridge.emit(kind, data)
+        if data.get("chat") != self.thread:
+            return
+        self.step = data["text"] if data["kind"] == "step" else ""
+        if data["kind"] == "done" and self.read_out == data["chat"] and data["message"] and not data["facts"].get("deed") and not data["facts"].get("spoken"):
+            self.read_out = ""
+            turn, words = self.turn, sound.short(data["body"])
+            self.signal.emit(lambda: self.say(words, turn, shown=False))
+
+    def known(self):
+        """What every answer may lean on: memory, taste and what is on the screen."""
+        return dict(self.brain.call("context", learn=False), taste=self.taste, **self.sight.context())
+
+    def noticed(self, fact):
+        """Something lasting he learned from what was said."""
+        self.brain.call("save", kind="learned", body=fact[:300])
+        self.signal.emit(self.surface.update)
+
     def deed(self, text, chat):
         """Something typed in a conversation that asks for more than words."""
-        self.heard(text, typed=True)
-        if self.waiting:
-            self.chat_turn = (self.turn, chat)
-        else:
+        self.heard(text, typed=True, chat=chat)
+        if not self.waiting:
             reason = self.answer if self.model_busy or not localai.enabled() else self.status.lstrip("● ")
             self.chats.outcome(chat, reason or "I could not start on that. Please try once more.")
 
-    def told_chat(self, turn, reply):
-        if self.chat_turn and self.chat_turn[0] == turn and reply:
-            chat = self.chat_turn[1]
-            task(lambda: self.chats.outcome(chat, reply))
+    def write_words(self, turn):
+        """Puts what was said aloud into the conversation, once it is clear that it was meant for him."""
+        t = self.telling
+        if not t or t["turn"] != turn:
+            return None
+        if not t["chat"]:
+            t["chat"] = self.thread_for(t["words"])
+            self.chats.heard(t["chat"], t["words"])
+        return t
+
+    def told_chat(self, turn, reply, **facts):
+        """What he said or did, as part of the conversation. The same words twice are one message with more facts."""
+        t = self.write_words(turn)
+        if not t:
+            return
+        if reply and reply not in t["said"]:
+            t["key"] = self.chats.outcome(t["chat"], reply, deed=t["typed"], spoken=not t["typed"], more=bool(t["said"]), **facts)
+            t["said"].append(reply)
+        elif t["key"] and facts:
+            self.chats.annotate(t["key"], **facts)
 
     def toggle_mic(self):
         """One click, one change. A microphone that is still starting is not switched off by a second click."""
@@ -252,12 +338,15 @@ class App(QMainWindow):
     def overheard(self, wav, open_mic):
         """A sentence nobody flagged. Without the name, and outside the open seconds, it is forgotten here."""
         turn = self.turn
+        if open_mic:
+            self.sight.start()
 
         def done(heard):
             text, also = heard
             if turn != self.turn or self.capturing:
                 return
             if name_in(text) or name_in(also):
+                self.sight.start()
                 self.hello() if only_name(text) else self.heard(request_in(text), spoken=True, also=also)
             elif open_mic:
                 self.heard(text, spoken=True, named=False, also=also)
@@ -275,6 +364,7 @@ class App(QMainWindow):
             self.interrupt()
             self.capture_turn=self.turn
             task(self.brain.warm)
+            self.sight.start()      # he looks while the words are still being spoken
             self.chats.stop()       # the voice always has the model first
         elif kind in ("audio","timeout") and getattr(self,"capture_turn",None)!=self.turn:
             self.capturing=False
@@ -348,7 +438,8 @@ class App(QMainWindow):
     def forget_all(self):
         self.brain.call("clear")
         lib.clear_learning(self.listener)
-        self.history.clear()
+        self.new_thread()
+        self.sight.forget()
         self.presence.reset()
         self.clear_locations()
         self.context = "Memory cleared"
@@ -384,6 +475,8 @@ class App(QMainWindow):
         if time.monotonic() - self.scanned > 120:
             self.scanned = time.monotonic()
             task(self.scan_apps)
+            self.study_music()
+            self.keep_diary()
         opts = {key: self.enabled(key) for key in ("learn", "tracking", "projects", "reminders")}
         result = self.brain.call("tick", **opts, minutes=self.prefs.value("brain/minutes", 60, type=int))
         context = result["context"]
@@ -411,6 +504,47 @@ class App(QMainWindow):
 
         self.job(lambda: presence.windows() if aware else {}, observe, lambda _: observe({}))
 
+    def at_rest(self):
+        """Nobody waits for the model. Quiet work may go on."""
+        return (self.running and self.warm and not self.model_busy and localai.enabled() and not self.chats.running
+                and not (self.waiting or self.capturing or self.transcribing or self.rendering))
+
+    def study_music(self):
+        """Learns genre, mood and energy of new songs in the library, a few at a time."""
+        if self.tasting or not self.at_rest():
+            return
+        self.tasting = True
+
+        def study():
+            def moved(done, whole):
+                self.tasted = done, whole
+                self.view.bridge.emit("taste", dict(done=done, whole=whole))
+            try:
+                if taste.missing():
+                    taste.analyse(moved, self.at_rest)
+                self.taste = taste.profile(self.listener)["words"]
+            except Exception as problem:      # tried again in two minutes
+                print("Music not studied:", type(problem).__name__, str(problem)[:120])
+            finally:
+                self.tasting = False
+                self.view.bridge.emit("taste", dict(done=self.tasted[0], whole=self.tasted[1], rest=True))
+        task(study)
+
+    def keep_diary(self):
+        """Every few hours one sentence about what is on the screen. The picture itself is never kept."""
+        hours = self.prefs.value("brain/diary_hours", 2, type=int)
+        last = self.prefs.value("brain/diary_last", 0., type=float)
+        if (not self.prefs.value("brain/diary", True, type=bool) or not self.sight.allowed() or not self.at_rest()
+                or time.monotonic() - self.started < 900 or time.time() - last < hours * 3600 or presence.idle_seconds() > 240):
+            return
+        self.prefs.setValue("brain/diary_last", time.time())
+
+        def written(words):
+            if words:
+                self.brain.call("save", kind="seen", body=words[:240])
+                self.surface.update()
+        self.job(self.sight.note, written, lambda _: None)
+
     def can_offer(self):
         return (self.running and self.api and not self.model_busy and localai.enabled()
                 and not self.onboarding and not self.importing
@@ -423,7 +557,7 @@ class App(QMainWindow):
         session, turn = self.presence, self.turn
         session.generating = True
         due = session.pending_break
-        language = conversation.script(next((h["user"] for h in reversed(self.history) if h["user"]), ""))
+        language = conversation.script(next((h["user"] for h in reversed(self.so_far()) if h["user"]), ""))
         observations = dict(snapshot, **session.context())
 
         def deliver(reply):
@@ -433,11 +567,15 @@ class App(QMainWindow):
                 session.postpone()
                 return
             session.postpone(reply)
-            self.history = (self.history + [dict(user="", assistant=reply)])[-6:]
+            self.opener = reply, {}
             self.follow = True
             self.say(reply, turn)
 
-        self.job(lambda: self.brain.offer(observations, due, session.previous, language),
+        def think():
+            self.sight.start()
+            return self.brain.offer(dict(observations, **self.sight.context(8)), due, session.previous, language)
+
+        self.job(think,
                  deliver, lambda _: session.postpone())
 
     def say(self, reply, turn, aloud=False, shown=True):
@@ -516,13 +654,9 @@ class App(QMainWindow):
             self.status = "Jarvis"
             self.volume()
             return
-        exchange=dict(user=text,assistant=plan["reply"])
-        if plan["action"]=="search":
-            exchange["music"]=dict(query=plan["topic"],**plan["direct"])
+        self.write_words(turn)
         if plan["action"] in ("locate", "copy_path"):
             return self.locate(plan, turn, text)
-        if plan["action"] not in ("do", "press", "open", "watch", "look_up", "weather"):   # a task is remembered with its outcome
-            self.remember(exchange)
         self.follow = plan.get("follow", False)
         self.surface.update()
         self.enforce_family()
@@ -535,6 +669,8 @@ class App(QMainWindow):
         self.status = "Finding a match…" if action == "search" else "Working on it…" if self.waiting else "Jarvis"
         if action not in ("press", "open", "watch", "look_up", "weather") and self.said != (turn, plan["reply"]):
             self.say(plan["reply"], turn)
+        if action == "search":
+            self.told_chat(turn, "", music=dict(query=plan["topic"], **plan["direct"]))
         if action in ("do", "press", "open", "watch", "look_up", "weather"):
             self.carry_out(plan, turn, text)
         elif action == "control":
@@ -591,7 +727,10 @@ class App(QMainWindow):
                     self.strict_request=any(plan["direct"][k] for k in ("song","artist","game"))
                     self.waiting=self.searching=False
                     self.status="Jarvis"
+                    rest=t.pop("rest",[])
                     self.start(t,True)
+                    self.told_chat(turn,"",did=f"started playing {t['artist']} - {t['title']}"+(" from their own library" if t.get("source")=="Library" else ""))
+                    self.line_up(rest)
                     self.lookup_timing=f"Search {search_ms} ms · Stream preparation {round(elapsed*1000)} ms · "
                     self.volume()
                 switch()
@@ -642,10 +781,32 @@ class App(QMainWindow):
             self.signal.emit(deliver)
         return show
 
-    def remember(self, exchange):
-        self.history = (self.history + [exchange])[-6:]
-        if self.enabled("savechat"):
-            self.brain.call("save", kind="chat", body=exchange["user"][:600] + "\nJarvis · " + exchange["assistant"][:600])
+    def line_up(self, songs):
+        """More of the listener's own songs that suit the same wish come next, before the radio goes on."""
+        if not songs:
+            return
+        gen = self.gen
+
+        def ready(rows):
+            if gen == self.gen:
+                self.queue = [r for r in rows if r["id"] not in self.seen and (self.family_ids is None or r["id"] in self.family_ids)] + self.queue
+                self.refresh()
+
+        def find():
+            out = []
+            for s in songs[:4]:
+                try:
+                    out.append(dict(id=s["id"], artist=s["artist"], title=s["title"], source="Library") if s["id"] else lib.lookup(s))
+                except (ValueError, OSError, RuntimeError):
+                    continue
+            return out
+        self.job(find, ready, lambda _: None)
+
+    def play_mood(self, mood):
+        """A mood chosen on the Music page."""
+        self.interrupt()
+        self.dispatch(dict(action="search", reply="", topic=mood, context=self.activity, family=self.family_ids is not None, follow=False,
+                           direct=dict(song="", artist="", game="", similar=False)), self.turn, mood)
 
     def clear_locations(self):
         self.path_version += 1
@@ -675,7 +836,6 @@ class App(QMainWindow):
             if self.turn == turn:
                 self.waiting = self.searching = False
                 self.status = "Jarvis"
-                self.history = (self.history + [dict(user=text, assistant=reply)])[-6:]
                 self.say(reply, turn)
 
         if plan["action"] == "copy_path":
@@ -724,8 +884,8 @@ class App(QMainWindow):
                     show("Finding " + plan["query"][:50])
                     done = self.agent.watch_now(plan["query"], plan["newest"], text, plan["reply"])
                 elif kind == "look_up":
-                    show("Looking up " + plan["query"][:50])
-                    done = self.agent.look_up_now(plan["query"], text)
+                    show("Searching for " + plan["query"][:50])
+                    done = self.agent.look_up_now(plan["query"], text, plan["said"], show, lambda: not current())
                 elif kind == "weather":
                     show("Checking the weather")
                     done = self.agent.weather_now(plan["place"], text)
@@ -748,11 +908,11 @@ class App(QMainWindow):
         self.status = "Jarvis"
         if outcome.get("matches"):
             self.show_locations(outcome["matches"])
-        # "Done, sir" alone would leave him guessing what "it" is next time.
-        self.remember(dict(user=text, assistant=outcome["reply"], did="; ".join(self.agent.recent[-1]) if self.agent.recent else ""))
         self.follow = outcome["follow"]
         self.said = None
         self.say(outcome["reply"], turn)
+        # "Done, sir" alone would leave him guessing what "it" is next time.
+        self.told_chat(turn, "", did="; ".join(self.agent.recent[-1]) if self.agent.recent else "", sources=outcome.get("sources") or [])
         if outcome["music"]:
             self.dispatch(dict(action="search", reply="", topic=outcome["music"], context=self.activity,
                                family=self.family_ids is not None, follow=False,
@@ -762,7 +922,7 @@ class App(QMainWindow):
         self.clear_locations()
         self.strict_request=False
         self.interrupt()
-        self.history.clear()
+        self.new_thread()
         self.brain.call("reset")
         self.enforce_family()
         if self.capturing and self.ear:
@@ -875,13 +1035,14 @@ class App(QMainWindow):
         aware = self.enabled("awareness")
 
         def ask():
-            return self.brain.checkin(presence.windows()["open_apps"] if aware else [])
+            self.sight.start()
+            return self.brain.checkin(presence.windows()["open_apps"] if aware else [], self.sight.context(6))
 
         def asked(question):
             # Stay quiet if they have already started talking or typing.
             if turn != self.turn or self.capturing or self.waiting or self.transcribing:
                 return
-            self.history.append(dict(user="", assistant=question, checkin=True))
+            self.opener = question, dict(checkin=True)
             self.follow = True
             self.say(question, turn)
 
@@ -958,26 +1119,19 @@ class App(QMainWindow):
                 account_view.browse(self, accounts.YOUTUBE, path)
         else:
             paths, _ = QFileDialog.getOpenFileNames(
-                self, "Import personal playlists or listening history", "", "Music exports (*.json *.csv)")
+                self, "Choose the export from Spotify, Google or another service", "", "Music exports (*.zip *.json *.csv)")
             if not paths:
                 return
-            learn = QMessageBox.question(self, "Listening preferences",
-                "Use these personal files for local recommendations? This enables learning and saves play counts. "
-                "Choose No to import credits only. Choose Cancel to skip the import.",
-                QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.No)
-            if learn == QMessageBox.Cancel:
-                return
-            listener = self.listener if learn == QMessageBox.Yes else None
 
             def imported(counts):
-                if listener:
-                    self.prefs.setValue("brain/learn", True)
-                self.answer = f"{counts[0]:,} new library tracks · {counts[1]:,} new preference entries"
+                self.tell(f"{counts[0]:,} new songs" if counts[0] else "Nothing new in there",
+                          "Jarvis is getting to know them now." if counts[0] else f"{counts[1]:,} new listening counts" if counts[1] else "")
                 self.surface.show_catalog("all")
                 self.surface.update()
+                self.study_music()
 
-            self.job(lambda: lib.import_exports(paths, listener), imported,
-                     lambda msg: QMessageBox.warning(self, "Import music", msg))
+            self.tell("Reading your music")
+            self.job(lambda: lib.import_exports(paths, self.listener), imported, lambda msg: self.tell("That did not work", msg, True))
 
     def open_track(self, t):
         self.interrupt()
@@ -1053,7 +1207,7 @@ class App(QMainWindow):
         self.interrupt()
         self.waiting = True
         self.status = "Listening…"
-        turn, history = self.turn, list(self.history)
+        turn, history = self.turn, self.so_far()
         self.volume()
 
         def greet(reply):
@@ -1069,7 +1223,7 @@ class App(QMainWindow):
 
         self.job(lambda: self.brain.greet(history), greet, failed)
 
-    def heard(self, text, spoken=False, named=True, also="", typed=False):
+    def heard(self, text, spoken=False, named=True, also="", typed=False, chat=""):
         text = text.strip()
         if not text:
             return
@@ -1094,7 +1248,10 @@ class App(QMainWindow):
             self.answer = f"“{text}”"   # what he understood, to see at a glance
         turn = self.turn
         self.volume()
-        history, track, learn = list(self.history), self.curr, self.enabled("learn")
+        history, track, learn = self.so_far(chat), self.curr, self.enabled("learn")
+        if chat and history and not history[-1]["assistant"]:
+            history.pop()       # these very words, already written down
+        self.telling = dict(turn=turn, words=text, chat=chat, said=[], key="", typed=typed)
         aware = self.enabled("awareness")
         state = dict(named=named, also_heard=also, volume=self.level, paused=self.user_paused,
                      last_results={str(i): p for i, p in enumerate(self.locations, 1)})
@@ -1125,6 +1282,8 @@ class App(QMainWindow):
                 if handled:
                     return dict(outcome=outcome)
             state["sounds_like_installed"] = pc.sounds_like(text[:600])
+            state.update(self.sight.context(1.2 if spoken else 0))
+            state["their_music"] = self.taste
             if aware:
                 state.update(presence.windows())
             else:

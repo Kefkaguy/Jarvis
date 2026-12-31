@@ -1,20 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { size, when } from '../format'
-import { Markdown } from '../markdown'
-import { chatTrouble, copy, go, heads, listed, live, loadHeads, Message, messages, openChat, prefs, set, show, writing } from '../store'
+import { Said, Writing } from '../said'
+import { chatTrouble, go, heads, listed, live, loadHeads, Message, messages, openChat, prefs, set, show, steps, writing } from '../store'
 import { ask, Button, complain, Empty, Icon, IconButton, Switch, toast, Trouble } from '../ui'
 
 interface Pick { path: string; name: string; size: number; kind: string }
 
-function Said({ m, last, busy }: { m: Message; last: boolean; busy: boolean }) {
-  if (m.role === 'user') return <div class="said you">{!!m.files.length && <div class="files">{m.files.map(f => <span class="file" key={f.name}><Icon name={f.kind === 'picture' ? 'image' : 'file'} /><span class="cut">{f.name}</span></span>)}</div>}{m.body && <div class="body text">{m.body}</div>}</div>
-  const f = m.facts
-  return <div class={'said ' + (last ? 'last' : '')}><div class="md"><Markdown text={m.body} /></div>
-    <div class="under"><IconButton icon="copy" label="Copy answer" onClick={() => copy(m.body)} /><IconButton icon="speak" label="Read aloud" onClick={() => call('app.read', { text: m.body }).catch(complain)} />
-      {last && !busy && !f.deed && <IconButton icon="again" label="Answer again" onClick={() => again(m)} />}
-      <span class="mono">{[f.stopped && 'Stopped', f.cut && 'Cut at the length limit', f.rate && `${f.rate} tokens/s`].filter(Boolean).join('  ·  ')}</span></div></div>
-}
 async function again(m: Message) {
   const chat = openChat.value!
   try {
@@ -45,7 +37,8 @@ export function Chat() {
       const done = await call('chats.send', { text: body, chat, files: sent.map(f => f.path), deeds: prefs.value.deeds !== false })
       const mine: Message = { id: done.message, role: 'user', body, files: sent, facts: {}, at: Date.now() / 1000 }
       if (!chat) openChat.value = done.chat
-      messages.value = [...messages.value, mine]
+      if (!messages.value.some(m => m.id === mine.id)) messages.value = [...messages.value, mine]
+      call('app.carry_on', { chat: done.chat }).catch(() => {})      // what is said aloud next belongs here
       if (writing.value[done.chat] === undefined) writing.value = { ...writing.value, [done.chat]: '' }
       loadHeads()
     } catch (p) { write(body); attach(sent); complain(p as any) }
@@ -68,8 +61,8 @@ export function Chat() {
         <IconButton icon="trash" label="Delete" onClick={() => ask({ title: 'Delete this conversation?', text: 'It cannot be brought back.', yes: 'Delete', done: () => call('chats.delete', { chat }).then(() => { show(null); loadHeads(query) }).catch(complain) })} /></>}</div>
       <div class="flow" ref={flow} onScroll={e => { const f = e.currentTarget; stick.current = f.scrollHeight - f.scrollTop - f.clientHeight < 60 }}><div>
         {!list.length && !busy && <div class="empty" style="padding-top:22vh"><h3 style="font-size:24px;color:var(--bone);font-weight:350;letter-spacing:-.02em">What are we working on?</h3><p>Ask anything, add a file or picture, or tell him to do something on this PC.</p></div>}
-        {list.map((m, i) => <Said key={m.id} m={m} last={i === list.length - 1} busy={busy} />)}
-        {busy && <div class="said"><div class="md">{words ? <><Markdown text={words} /></> : null}<span class="caret" /></div></div>}
+        {list.map((m, i) => <Said key={m.id} m={m} last={i === list.length - 1} busy={busy} again={() => again(m)} />)}
+        {busy && <Writing words={words!} step={steps.value[chat!]} />}
         {!busy && list.length > 0 && list[list.length - 1].role === 'user' && live.value.task && <div class="row soft"><i class="spin" />{live.value.task}</div>}
         {chatTrouble.value?.chat === chat && chatTrouble.value && <Trouble problem={chatTrouble.value.problem} retry={() => { chatTrouble.value = null; call('chats.again', { chat }).then(() => { writing.value = { ...writing.value, [chat!]: '' } }).catch(complain) }} />}
       </div></div>

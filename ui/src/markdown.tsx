@@ -25,12 +25,19 @@ function Code({ text, lang }: { text: string; lang: string }) {
   const copy = () => call('app.copy', { text }).then(() => { set(true); setTimeout(() => set(false), 1400) })
   return <div class="code"><header><span class="mono grow">{lang || 'text'}</span><IconButton icon={done ? 'check' : 'copy'} label="Copy code" onClick={copy} /></header><pre><code>{lang && text.length < 20000 ? colour(text, lang) : text}</code></pre></div>
 }
+interface Cited { number: number; url: string; title: string }
+let cited: Cited[] = []      // the sources of the text that is being drawn right now
 function inline(text: string): ComponentChildren[] {
-  const out: ComponentChildren[] = [], rule = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\w)|(?<!\w)_(?!\s)([^_\n]+?)_(?!\w)|~~([\s\S]+?)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)[^)]*\)|(https?:\/\/[^\s<>)\]]+[^\s<>)\].,;:!?])/g
+  const out: ComponentChildren[] = [], rule = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\w)|(?<!\w)_(?!\s)([^_\n]+?)_(?!\w)|~~([\s\S]+?)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)[^)]*\)|(https?:\/\/[^\s<>)\]]+[^\s<>)\].,;:!?])|\s*\[(\d{1,2})\](?!\()/g
   let at = 0
   for (const m of text.matchAll(rule)) {
     if (m.index! > at) out.push(text.slice(at, m.index))
     const link = m[8] ?? m[9]
+    if (m[10]) {
+      const s = cited.find(c => c.number === +m[10])
+      out.push(<button type="button" class="cite" disabled={!s} title={s?.title} onClick={() => s && call('app.browse', { address: s.url })}>{m[10]}</button>)
+      at = m.index! + m[0].length; continue
+    }
     out.push(m[2] ? <code>{m[2].trim()}</code> : m[3] ? <strong style="font-weight:600">{inline(m[3])}</strong> : m[4] || m[5] ? <em>{inline(m[4] ?? m[5])}</em> : m[6] ? <s>{inline(m[6])}</s>
       : <a role="link" tabIndex={0} title={link} onClick={() => call('app.browse', { address: link })} onKeyDown={e => e.key === 'Enter' && call('app.browse', { address: link })}>{m[7] ?? link}</a>)
     at = m.index! + m[0].length
@@ -79,4 +86,7 @@ function blocks(lines: string[]): ComponentChildren[] {
   }
   return out
 }
-export const Markdown = ({ text }: { text: string }) => <>{blocks(text.replace(/\r/g, '').split('\n'))}</>
+export function Markdown({ text, sources }: { text: string; sources?: Cited[] }) {
+  cited = sources ?? []
+  return <>{blocks(text.replace(/\r/g, '').split('\n'))}</>
+}

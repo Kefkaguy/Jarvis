@@ -1,4 +1,4 @@
-# Architecture of Jarvis 2.0
+# Architecture of Jarvis 3.0
 
 ```
  launcher.py ─┐                                   ┌─ api.py (FastAPI, port 8778): hearing, voice, music discovery
@@ -17,6 +17,9 @@
 | Downloads | `downloads.py` | Queue, pause, resume, retry, verification, recovery |
 | Inference | `conversation.py`, `localai.py` | One llama.cpp server, layer placement, switching with a way back |
 | Orchestration | `assistant.py`, `agent.py`, `chats.py` | Spoken plan, tasks on the PC, written conversations |
+| Web answers | `research.py` | Searching, reading pages, choosing passages, checking citations |
+| Pictures and screen | `look.py`, `sight.py` | Evidence before names, the window in front, unknown programs, diary notes |
+| Music taste | `taste.py`, `library.py`, `picker.py` | Genre, mood and energy of the library, picking from it |
 | Voice | `voice.py`, `russian.py`, `hearing.py`, `listener.py`, `sound.py` | Speaking, hearing, wake word, sentence pieces, frequency bands |
 | Memory | `src/bin/brain.rs`, `orb.py` | Notes, reminders, activity, taste, rows for the page |
 | Tools and permission | `agent.py`, `pc.py`, `screen.py`, `web.py`, `permissions.py` | Every tool asks `permissions.py` first |
@@ -37,9 +40,20 @@ PySide6 stays because playback, global hotkey, tray, native video and the microp
 
 ## Who answers
 
-1. Speech, the command line and deeds from a conversation go to `assistant.Brain.decide`. One constrained model call picks an action and writes the reply.
-2. Simple deeds (`press`, `open`, `watch`, `look_up`, `weather`) run at once, anything else step by step in `agent.py`.
-3. A written message first gets a yes or no: is this a deed or a question. Questions are streamed by `chats.py` in their own slot, so the spoken path keeps its warm start. Speaking to Jarvis stops a running written answer.
+There is one running conversation, `App.thread`, kept in `chats.py`. The command page, the voice and the Conversations page write into it. After half an hour of silence the next words begin a new one. What he says first (a check-in) is only kept if somebody answers.
+
+1. **Spoken words** go to `assistant.Brain.decide` with the last six exchanges. One constrained model call picks an action and writes the reply. `look_up` uses `research.brief`: one round of search, a spoken answer, the sources in the conversation.
+2. **Typed words** go to `chats.answer`. `route` first writes down what is meant, complete by itself, then chooses: answer, search, deed or screen. Deeds go to the spoken path and their outcome comes back.
+3. **Search** (`research.look`): up to three queries on Bing, Bing News and Wikipedia at once, results without the words of the query are dropped, the model picks up to four pages, they are read side by side, the best passages (5,600 tokens) stand beside the question. A second round only if the thing asked for is missing. `checked` removes or corrects a citation whose source does not hold the names of the claim.
+4. **Pictures** (`look.py`): first facts and visible words, also from Windows' own text reader. A name counts only if it can be read. A search result counts only if a quote from the page, found word for word, describes at least two unusual things in the picture.
+5. **Screen** (`sight.py`): begins with the wake word or the first typed letter, about one second, in its own slot. Private windows and password managers are skipped. Nothing from the screen reaches a search, only the name of an unknown program does. Every few hours one sentence goes to memory, never the picture.
+6. **Lasting facts**: 25 seconds after the last word a quiet call looks for things worth keeping in the user's own words (`chats.reflect`).
+
+The language server has four slots of 12,288 tokens: talking, tasks, looking and long answers, quiet work. Only the first two wait for each other.
+
+## Music
+
+`taste.py` studies new songs in the library ten at a time while nobody needs the model: genres of the artist from Wikidata, then genre, moods, energy and certainty from the model. A wish such as "something calm" is translated into the same terms and matched with the library first, then with public playlists. Songs copied through a Spotify or YouTube sign-in are marked in `from_accounts` and left out, because the rules of both services do not allow this use of data from their interfaces. Exports the user asked for, and public playlists, are studied.
 
 ## Intelligence core
 

@@ -41,6 +41,16 @@ Working branch `jarvis-2`. The first commit is the untouched 0.3.1 app. Status w
 | Packaging | done, `dist/Jarvis-Setup.exe`, unsigned |
 | Visual refinement from screenshots | done, three rounds |
 
+## 3.0
+
+| Wish | State |
+|---|---|
+| Command page is a conversation too, remembers the last questions, saved | done |
+| Search like the large assistants, answer directly with sources | done |
+| Know the music in the library, play from it first | done, taste from a Spotify or YouTube sign-in is not allowed by their rules, exports and playlist links are used |
+| See the window instead of guessing from open programs, note it every few hours, look up unknown programs | done |
+| No guessing about pictures | done |
+
 ## Decisions
 
 - PySide6 stays, see the architecture document.
