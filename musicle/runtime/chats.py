@@ -49,7 +49,8 @@ request: what the person wants from Jarvis with message, as one complete sentenc
   message. Yes, do it, go on or a single word takes its meaning from what Jarvis said or offered just before, so write out what they agree to.
   Yes to "do you need anything?" means: "I do need something, ask me what." A complaint that Jarvis did not do a thing, or could not, asks for
   that thing again. A correction changes the earlier wish. Never repeat a sentence of Jarvis.
-about: whom or what the answer is about. jarvis: himself, his plans, feelings, opinions, abilities, or what he just said. them: the person, what they tell of
+about: whom or what the answer is about. jarvis: himself, his plans, feelings, opinions, abilities, or what he just said.
+  their name: they say what to call them, also as a mere answer to that question. them: the person, what they tell of
   themselves and their work, their taste, habits, name, plans, and what Jarvis knows or remembers of them. talk: a greeting, a joke, a remark or a mood that asks for no facts.
   time: the clock, today's date, which date or weekday some day is or was, or how long until a day.
   world: anything else, such as things, people, events, numbers, work to be done. "You" in a message means Jarvis, "I" and "my" mean the person.
@@ -70,7 +71,7 @@ answer: everything else: talk, feelings, opinions, sums, explaining, writing, co
 queries: for search one to three short web searches that look for different things, in the words a headline would use, such as "best anime of 2026" or "Roblox most
   popular games 2026", with the year where it matters. Mostly in English, one in their language when that differs. Otherwise empty."""
 ROUTED = dict(type="object", additionalProperties=False, required=["request", "about", "about_picture", "kind", "queries"], properties=dict(
-    about=dict(type="string", enum=["jarvis", "them", "talk", "time", "world"]),
+    about=dict(type="string", enum=["jarvis", "their name", "them", "talk", "time", "world"]),
     request=dict(type="string", minLength=8, maxLength=300), about_picture=dict(type="boolean"), kind=dict(type="string", enum=["answer", "search", "deed", "screen"]),
     queries=dict(type="array", maxItems=3, items=dict(type="string", maxLength=90))))
 
@@ -369,7 +370,8 @@ class Chats:
             way["request"] = text
         if way["kind"] == "search" and way["about"] != "world":      # no page on the web knows him or the person
             way.update(kind="answer", queries=[])
-        if way["about"] == "time" and way["kind"] in ("answer", "search"):      # days are looked up, never reckoned by a model
+        # Days are looked up and never reckoned by a model, and a name has to be written down. The planner does both.
+        if way["about"] in ("time", "their name") and way["kind"] in ("answer", "search"):
             way.update(kind="deed", queries=[])
         if way["kind"] == "search" and not way["queries"]:
             way["queries"] = [way["request"][:90]]
