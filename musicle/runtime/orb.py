@@ -1,23 +1,15 @@
-"""Local-only Windows orb. The canvas receives a small, explicit set of native actions."""
+"""The page's view of the running app: its state several times a second, its memory, music and models as rows."""
 from pathlib import Path
-import base64
 import json
 import re
 import time
 import threading
 from conversation import infer
 import apps
-import conversation
 import localai
-import pointer
 import russian
-from PySide6.QtCore import Qt, QObject, Signal, Slot, QFile, QIODevice, QTimer, QUrl
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QInputDialog, QMessageBox, QFileDialog
-from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebEngineCore import QWebEngineSettings
-import f5_voice
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtWidgets import QFileDialog
 import library as lib
 import playlist_import as playlists
 
@@ -33,12 +25,14 @@ class Surface(QObject):
     paths = Signal(str)
     state = Signal(str)
 
-    def __init__(self, app):
+    def __init__(self, app, view):
         super().__init__(app)
         self.app = app
-        self.view = QWebEngineView()
-        app.setCentralWidget(self.view)
-        self.view.setAcceptDrops(False)
+        self.view = view
+        for name in ("library", "setup", "suggested", "importing", "inventory", "catalog", "paths", "state"):
+            # These already are JSON, so they are wrapped rather than read and written again.
+            getattr(self, name).connect(lambda raw, name=name: view.bridge.event.emit('{"type":"' + name + '","data":' + raw + "}"))
+        self.executable.connect(lambda name: view.bridge.emit("executable", name))
         self.catalog_key = ""
         self.rows = []
         self.request = 0
@@ -47,61 +41,54 @@ class Surface(QObject):
         self.debounce.timeout.connect(self.load_catalog)
         self.memory_pending = False
         self.scan_cancel = threading.Event()
-        self.scanning = self.scanned_disks = False
-        self.model_status = ""
+        self.scanning = False
         self.again = False
         self.names = {}
         self.assigned = {}
-        self.view.setContextMenuPolicy(Qt.NoContextMenu)
-        page = self.view.page()
-        page.navigationRequested.connect(lambda req: req.reject() if req.url().toString() != "about:blank" else None)
-        page.setBackgroundColor(QColor("#000309"))
-        page.settings().setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
-        page.settings().setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, False)
-        page.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
-        self.channel = QWebChannel(self)
-        self.channel.registerObject("desktop", self)
-        page.setWebChannel(self.channel)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.sync)
         self.previous = None
-        self.view.loadFinished.connect(self.boot)
-        self.view.load(QUrl("about:blank"))
 
-    def boot(self, ok):
-        if not ok:
-            return
-        here = Path(__file__).parent
-        font = base64.b64encode((here.parent / "fonts/Outfit.woff2").read_bytes()).decode()
-        channel = QFile(":/qtwebchannel/qwebchannel.js")
-        if not channel.open(QIODevice.ReadOnly):
-            QMessageBox.critical(self.app,"Musicle","Unable to load the Qt channel.")
-            return
-        js = "\n;\n".join([bytes(channel.readAll()).decode()] + [(here / name).read_text(encoding="utf8")
-                                                             for name in ("visuals.js", "orb.js")])
-        self.view.page().runJavaScript(js.replace("FONT_BYTES", font))
+    def phase(self):
+        a = self.app
+        if a.capturing:
+            return "listening"
+        if a.speaking:
+            return "speaking"
+        if a.model_busy or not a.api:
+            return "loading"
+        if a.status.startswith("●"):
+            return "error"
+        if a.waiting and a.acting:
+            return "acting"
+        if a.waiting or a.transcribing or a.rendering:
+            return "thinking"
+        if a.models.manager.busy() or a.chats.running:
+            return "working"
+        if not a.model_on:
+            return "asleep"
+        return "idle"
 
     def sync(self):
         a = self.app
         if a.isMinimized() or not self.view.isVisible():
             if self.previous is not None and not self.previous.get("suspended"):
-                self.previous["suspended"]=True
+                self.previous["suspended"] = True
                 self.state.emit(json.dumps(self.previous))
             return
-        listening = a.capturing
-        title = ("Listening…" if listening else "Speaking" if a.speaking else
-                 a.status if a.waiting or a.transcribing or a.status.startswith("●")
+        phase = self.phase()
+        busy = a.status.rstrip("…") if a.waiting or a.transcribing or a.status.startswith("●") else ""
+        title = ("Listening" if phase == "listening" else "Speaking" if phase == "speaking" else "Loading the model" if a.model_busy
+                 else "Waking up" if not a.api else busy.lstrip("● ") if busy
                  else "Go on, I'm listening" if a.ear and not a.ear.once and a.ear.is_open()
-                 else "Say what you need")
-        wake = ("off" if not a.ear or a.ear.once else "on" if a.ear.ready else "starting")
-        phase = ("listening" if listening else "speaking" if a.speaking else
-                 "thinking" if a.waiting or a.transcribing or a.rendering else
-                 "playing" if a.curr and a.play_label == "Pause" else "idle")
-        data = dict(title=title, line=a.answer, wake=wake, phase=phase,
-                    level=round(a.ear.level if a.ear and a.capturing else a.energy, 2),
+                 else "No model is switched on" if phase == "asleep" else "Say what you need")
+        wake = "off" if not a.ear or a.ear.once else "on" if a.ear.ready else "starting"
+        bands = a.ear.bands if a.ear and a.capturing else a.bands if a.speaking else []
+        data = dict(title=title, line=a.answer, wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
+                    ready=bool(a.api), suspended=False, model=a.model_name, chatOn=a.model_on, task=a.status if phase == "acting" else "",
                     track=a.curr["title"] if a.curr else "", artist=a.curr["artist"] if a.curr else "",
-                    position=a.position, duration=a.duration, volume=a.level, play=a.play_label,
-                    saved=a.saved, video=a.video.isVisible(), count=len(a.queue), status=a.status,loading=a.loading,timing=a.timing,context=a.activity if a.enabled("tracking") else "")
+                    position=a.position, duration=a.duration, volume=a.level, play=a.play_label, saved=a.saved, video=a.video.isVisible(),
+                    count=len(a.queue), status=a.status, loading=a.loading, timing=a.timing, context=a.activity if a.enabled("tracking") else "")
         if data != self.previous:
             self.previous = data
             self.state.emit(json.dumps(data))
@@ -119,8 +106,7 @@ class Surface(QObject):
         def read():
             found = apps.running(), apps.installed()
             brain.call("names", names=apps.names())
-            return (brain.call("library"), brain.call("context", learn=False), *found,
-                    (localai.scan(), localai.servers()), lib.favorites_from_history(self.app.listener, 8))
+            return brain.call("library"), brain.call("context", learn=False), *found, lib.favorites_from_history(self.app.listener, 8)
         self.app.job(read, self.memory, fail)
 
     def memory(self, bundle):
@@ -132,39 +118,12 @@ class Surface(QObject):
         if self.again:
             self.update()
         a = self.app
-        vault, profile, running, installed, models, history = bundle
+        vault, profile, running, installed, history = bundle
         name = profile["name"]
         self.assigned = profile["apps"]
         self.names = {app["exe"]: app["name"] for app in installed + running}
         head = lambda text: [text, "", "", "head"]
-        clear = lambda title, what: [title, "This cannot be undone", "Clear", "wipe", what]
-        pages = {
-            "Chat": [], "Notes": [["New note", "Stored locally", "Add", "note"]],
-            "Music memory": [["Listening preferences", "What Jarvis may learn from", "Manage", "settings"]],
-            "Activity": [], "Apps": [], "Scheduled": [["New reminder", "While Musicle is running", "Add", "alarm"]],
-            "Computer": [["Apps and games", "“Jarvis, open Deadlock” · «Джарвис, открой Стим»"],
-                         ["Files and folders", "Find a file or folder by name, then ask to copy a numbered path"],
-                         ["Buttons in any program", "“Open Steam”, then “hit play on Dota 2”"],
-                         ["Your Chrome accounts", "“Open Chrome as Ero and search Google for keyboards”"],
-                         ["Look things up", "“What will the weather be tomorrow in Moscow?”"],
-                         ["No questions", "He does what you ask and says done. He only asks before spending money"]],
-            "Voice": [["Say “Jarvis” anywhere in a sentence", "English or Russian, checked on this PC", "Mute" if a.ear else "Enable", "mute"],
-                      ["Talk now", "Click the orb to start or finish", "Speak", "record"]],
-            "Local AI": self.ai_rows(models),
-            "Search": [["Google", "Open a search in your browser", "Search", "google"]],
-            "Musicle": [[a.curr["title"] if a.curr else "Player", "Play next or choose a recording", "Queue", "queue"],
-                        ["New mood", "Reset conversation and filters", "Start", "reset"]],
-            "Library": [["Playlists", "Imported music", "Open", "library"], ["Favorites", "Your saved tracks", "Open", "favorites"],
-                        ["Spotify", "Liked songs, saved albums and playlists · Read only", "Connect", "connect"],
-                        ["YouTube", "Liked videos and playlists · Read only", "Connect", "youtube"],
-                        ["Personal listening history", "Use your own CSV or JSON files for recommendations", "Import", "file"],
-                        ["Import playlist", "Add music to Musicle", "Import", "import"]],
-            "Settings": [["Personal setup", "Your activities, apps and playlists", "Open", "setup"],
-                         ["Voice, memory and reminders", "Choose what to track", "Manage", "settings"],
-                         ["English voice", "JARVIS F5 assets installed" if f5_voice.available() else "British Kokoro · F5 access required"]],
-            "Account": [["Preferred name", name or "Not set", "Edit", "name"],
-                        ["Erase everything", "Name, notes, chats, activity and music memory", "Erase", "wipe", "all"]],
-        }
+        pages = {"Chat": [], "Notes": [], "Music memory": [], "Activity": [], "Apps": [], "Scheduled": []}
         if history:
             pages["Music memory"].append(head("Personal listening history" + ("" if a.enabled("learn") else " · Paused")))
             pages["Music memory"].extend([[t["title"], t["artist"] + f" · {t['plays']} plays or saves"] for t in history])
@@ -181,18 +140,12 @@ class Surface(QObject):
             pages[page].append([entry["body"], entry["date"] + " · " + kind, "Remove", "forget", entry["id"]])
             if kind == "note":
                 notes.append(entry["body"][:72])
-        if pages["Chat"]:
-            pages["Chat"].append(clear("Clear saved chats", "chat"))
-        if len(pages["Notes"]) > 1 or len(pages["Scheduled"]) > 1:
-            pages["Notes"].append(clear("Clear notes and reminders", "notes"))
 
         songs = []
         for activity, song, video in vault["music"]:
             songs.append(song)
             row = [song, activity or "No activity"]
             pages["Music memory"].append(row + (["Remove", "forget_song", video] if video else []))
-        if songs or history:
-            pages["Music memory"].append(clear("Clear music memory", "music"))
 
         # Activity: one section per day, what they said they were doing and the apps they used.
         used = {}
@@ -206,8 +159,6 @@ class Surface(QObject):
                 minutes = max(1, round(entry["seconds"] / 60))
                 spent = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
                 pages["Activity"].append([entry["name"], spent, "Remove", "forget_app", day + "|" + entry["app"]])
-        if pages["Activity"]:
-            pages["Activity"].append(clear("Clear all activity", "activity"))
 
         # Apps: only what is really on this PC, plus any old mapping that points at nothing.
         open_now = {app["exe"] for app in running}
@@ -236,57 +187,18 @@ class Surface(QObject):
         self.library.emit(json.dumps(dict(graph=graph, pages=pages, name=name,
                                           activities=list(dict.fromkeys(self.assigned.values())))))
 
-    def ai_rows(self, models):
-        """What Jarvis runs on, and every other model on this PC."""
-        found, servers = models
-        now = localai.current()
-        head = lambda text: [text, "", "", "head"]
-        gb = lambda size: f"{size / 1e9:.1f} GB"
-        enabled = localai.enabled()
-        busy = self.app.model_busy
-        placement = conversation.placement()
-        mode = ("Idle" if placement.get("idle") else "Running") if placement else "Ready" if enabled else "Off"
-        subtitle = self.model_status or "One chat model at a time. Switching off frees its memory."
-        if placement and not busy:
-            part = "expert groups" if now["experts"] else "layers"
-            subtitle += f" · {placement['layers']} of {now['layers'] + 1} {part} on GPU"
-        label = now["name"] if Path(now["path"]).is_file() else "Choose a local model"
-        rows = [[mode + " · " + label, subtitle, "Cancel scan" if self.scanning else "Scan drives",
-                 "modelTools", self.scanning, busy],
-                head(f"Language models on this PC · {len(found)}")]
-        if not found:
-            rows.append(["No models found", "Add a folder with GGUF models or scan your local drives."])
-        for m in found:
-            about = f"{gb(m['size'])} · {m['where']} · {m['why']}" + (" · Vision" if m["eyes"] else "")
-            on = enabled and Path(m["path"]) == Path(now["path"])
-            rows.append([m["name"], about, "On" if on else "Off", "modelSwitch", m["path"],
-                         busy or (not m["fits"] and not on)])
-        rows += [head("Other programs · managed by their own apps")]
-        rows += [[name, f"Port {port} · {what}"] for name, port, what in servers] or [["No other model servers detected", "Ollama, LM Studio and other local servers appear here"]]
-        rows += [head("Other Jarvis models"),
-                ["Pointing: Holo 3.1 0.8B", "1.3 GB · finds icons without words · loads when you use the screen"
-                 if pointer.available() else "Not installed · only buttons with words can be pressed"],
-                ["Hearing: GigaAM v3 and Parakeet v3", "Russian and English · on the processor, no video memory"],
-                ["Speaking: Kokoro and Silero", "English and Russian"]]
-        rows.append(head("Russian voice"))
-        for key, (name, _, _) in russian.VOICES.items():
-            picked = key == russian.chosen()
-            rows.append([name, "In use" if picked else "Speaks a sample", "Hear again" if picked else "Choose", "russianVoice", key])
-        return rows
-
     def scan_models(self):
         if self.scanning:
             self.scan_cancel.set()
             return
-        self.scanning = self.scanned_disks = True
+        self.scanning = True
         self.scan_cancel.clear()
+        self.app.tell("Searching all drives", "This can take a few minutes. Press again to stop.")
 
         def finish(error=""):
             self.scanning = False
-            self.model_status = error or ("Scan cancelled" if self.scan_cancel.is_set() else "Drive scan complete")
-            self.update()
+            self.app.tell(error or ("Search stopped" if self.scan_cancel.is_set() else "All drives searched"), bad=bool(error))
 
-        self.update()
         self.app.job(lambda: localai.scan_drives(self.scan_cancel), lambda _: finish(), finish)
 
     def switch_model(self, path):
@@ -295,21 +207,19 @@ class Surface(QObject):
             return
         a.model_busy = True
         a.interrupt()
+        a.chats.stop()
         a.agent.waiting = None
         a.set_wake(False, once=True)
-        self.model_status = "Loading and checking the model…" if path else "Unloading the model…"
-        a.answer = self.model_status
-        self.update()
 
-        def finish(message):
+        def finish(message, bad=False):
             a.model_busy = False
-            self.model_status = a.answer = message
+            a.know_model()
+            a.tell(message, bad=bad)
             if localai.enabled() and a.api and not a.onboarding and a.prefs.value("brain/wake", True, type=bool):
                 a.set_wake(True)
-            self.update()
 
         a.job(lambda: localai.use(path) if path else localai.turn_off(),
-              lambda name: finish("Model ready" if name else "Chat is off. Select a model to restart."), finish)
+              lambda name: finish("The model is ready" if name else "The model is switched off, its memory is free"), lambda m: finish(m, True))
 
     def refresh_catalog(self):
         if self.catalog_key and self.catalog_key!="queue" and not self.debounce.isActive():
@@ -423,14 +333,14 @@ class Surface(QObject):
         if a.api:
             a.set_wake(a.prefs.value("brain/wake",True,type=bool))
         if not localai.enabled():
-            a.answer = "Open System → Local AI to turn on a model."
+            a.answer = "Choose a model under Models to begin."
         self.update()
 
-    @Slot(str,str)
     def action(self,key,arg):
         a = self.app
         if key=="ready":
-            self.timer.start(70)
+            self.timer.start(50)
+            self.update()
             if a.onboarding:
                 self.begin_setup()
         elif key=="setup":
@@ -470,8 +380,6 @@ class Surface(QObject):
             return a.record()
         elif key=="mute":
             a.toggle_mic()
-        elif key=="settings":
-            a.settings()
         elif key=="copyPath":
             version, _, number = arg.partition(":")
             if version == str(a.path_version) and number.isdecimal():
@@ -532,66 +440,19 @@ class Surface(QObject):
             a.brain.call("forget_app",day=day,app=app)
         elif key=="unassign":
             a.brain.call("assign",exe=arg,activity="")
-        elif key=="assign":
-            name=self.names.get(arg,arg)
-            current=self.assigned.get(arg) or self.assigned.get(name.lower()) or ""
-            msg,ok=QInputDialog.getText(a,"Jarvis",f"What do you do in {name}? Leave empty for nothing.",text=current)
-            if not ok:
-                return
-            if arg not in self.assigned and name.lower() in self.assigned:
-                a.brain.call("assign",exe=name.lower(),activity="")
-            a.brain.call("assign",exe=arg,activity=msg.strip())
-        elif key=="wipe":
-            if arg=="all":
-                a.forget_all(a)
-            else:
-                label=dict(activity="all recorded activity",music="everything learned about your music",
-                           notes="your notes and reminders",chat="your saved chats")[arg]
-                if QMessageBox.question(a,"Memory",f"Erase {label}? This cannot be undone.")!=QMessageBox.Yes:
-                    return
-                a.brain.call("wipe",what=arg)
-                if arg=="music":
-                    lib.clear_learning(a.listener)
-                if arg=="activity":
-                    a.presence.reset()
-                if arg=="chat":
-                    a.history.clear()
-        elif key=="models":
-            if not self.scanned_disks:
-                return self.scan_models()
         elif key=="scanModels":
             return self.scan_models()
         elif key=="addModelFolder":
             folder = QFileDialog.getExistingDirectory(a, "Choose a folder containing local models")
             if folder:
-                def added(rows):
-                    self.model_status = f"Folder added · {len(rows)} models detected"
-                    self.update()
-                a.job(lambda: localai.add_folder(folder), added)
-            return
-        elif key=="refreshModels":
-            self.model_status = ""
-            a.job(lambda: localai.scan(refresh=True), lambda _: self.update())
+                a.job(lambda: localai.add_folder(folder), lambda rows: a.tell("Folder added", f"{len(rows)} models on this PC"))
             return
         elif key=="refresh":
             pass
         elif key=="russianVoice":
             russian.choose(arg)
             a.interrupt()
-            a.say("Добрый вечер, сэр. Все системы работают. Чем могу помочь?", a.turn)
+            a.say("Добрый вечер, сэр. Все системы работают. Чем могу помочь?", a.turn, aloud=True)
         elif key in ("useModel", "stopModel"):
             return self.switch_model(arg if key=="useModel" else "")
-        elif key in ("google","name","note","alarm"):
-            msg,ok=QInputDialog.getText(a,"Jarvis",dict(google="Search Google",name="What should I call you?",note="Remember",alarm="Reminder")[key])
-            if not ok or not msg.strip():
-                return
-            if key=="google":
-                return a.google(msg)
-            minutes=0
-            if key=="alarm":
-                minutes,ok=QInputDialog.getInt(a,"Jarvis","Minutes from now",30,1,525600)
-                if not ok:
-                    return
-            a.brain.call("save",kind=key,body=msg.strip()[:50 if key=="name" else 600],minutes=minutes)
         self.update()
-

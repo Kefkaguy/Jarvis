@@ -1,25 +1,29 @@
-"""Musicle for Windows. One orb surface with native audio and video."""
-import io, json, os, sys, subprocess, threading, time, wave
+"""Jarvis for Windows. One window around a page, with speech, native audio and video behind it."""
+import io, json, logging, os, queue, sys, subprocess, threading, time, wave
 from pathlib import Path
 import requests, numpy as np, sounddevice as sd
 from PySide6.QtCore import Qt, QTimer, Signal, QSettings
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (
-    QMainWindow, QDialog, QCheckBox, QSpinBox, QPlainTextEdit, QMessageBox,
-    QSizeGrip, QApplication, QWidget, QLabel, QPushButton,
-    QHBoxLayout, QVBoxLayout, QInputDialog, QFileDialog, QScrollArea,
-)
+from PySide6.QtWidgets import QMainWindow, QMessageBox, QSizeGrip, QApplication, QWidget, QInputDialog, QFileDialog
 from assets import HOME
 from assistant import Brain
 from agent import Agent
+from chats import Chats
+from desk import Desk
 from listener import Listener, name_in, only_name, request_in
+from models_admin import Models
+from monitor import Monitor
+from native_style import STYLE
 from orb import Surface
+from updates import Updates
+from view import View
 import reading
 import presence
 import conversation
 import localai
 import file_search
 import shell
+import sound
 import library as lib
 import playlist_import as playlists
 import video as media
@@ -33,37 +37,14 @@ def task(fn):
     threading.Thread(target=fn, daemon=True).start()
 
 
-def box(vertical=False, spacing=12):
-    b = QVBoxLayout() if vertical else QHBoxLayout()
-    b.setContentsMargins(0, 0, 0, 0)
-    b.setSpacing(spacing)
-    return b
-
-
-def label(s, sz=13, color="#a7b3c9", bold=400):
-    w = QLabel(s)
-    w.setTextFormat(Qt.PlainText)
-    w.setStyleSheet(
-        f"color:{color};font-size:{sz}px;font-weight:{bold};background:transparent;"
-    )
-    return w
-
-
-def button(text, fn):
-    b = QPushButton(text)
-    b.setCursor(Qt.PointingHandCursor)
-    b.clicked.connect(lambda: fn())
-    return b
-
-
 class App(QMainWindow):
     signal = Signal(object)
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Musicle   /   Jarvis")
-        self.resize(1280, 800)
-        self.setMinimumSize(1040, 710)
+        self.setWindowTitle("Jarvis")
+        self.resize(1360, 860)
+        self.setMinimumSize(980, 660)
         self.prefs = QSettings("KefCore", "Musicle")
         self.listener = "local01"
         self.signal.connect(lambda f: f())
@@ -112,19 +93,31 @@ class App(QMainWindow):
         self.capturing = self.transcribing = self.rendering = self.follow = False
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint)
         self.setWindowIcon(QIcon(str(ROOT / "musicle/Musicle.ico")))
-        self.setStyleSheet("""
-            QDialog,QMessageBox{background:#0b1020;color:#eef2ff}
-            QDialog QWidget,QMessageBox QWidget{color:#eef2ff;font:15px 'Segoe UI'}
-            QDialog QPushButton,QMessageBox QPushButton,QDialog QLineEdit,QDialog QPlainTextEdit,QDialog QSpinBox,QDialog QComboBox{background:#16243a;border:1px solid #375175;border-radius:12px;padding:8px}
-            QDialog QPushButton:hover{border-color:#8fe8d0}
-        """)
+        self.setStyleSheet(STYLE)
         self.energy = 0.
+        self.bands = []
+        self.acting = self.typed = self.warm = False
+        self.chat_turn = None       # (turn, conversation) while a deed from a conversation is carried out
+        self.model_name, self.model_on = "", True
         self.level = int(self.prefs.value("volume", 48))
         self.status, self.answer, self.context = "Starting…", "", ""
         self.saved = False
         self.position = self.duration = 0
         self.play_label = "Play"
-        self.surface = Surface(self)
+        self.view = View("app.js", self)
+        self.setCentralWidget(self.view)
+        bridge = self.view.bridge
+        self.chats = Chats(bridge.emit, lambda text, chat: bridge.later(lambda: self.deed(text, chat)),
+                           lambda: self.brain.call("context", learn=False), lambda: self.prefs.value("ui/keep", 0, type=int))
+        self.models = Models(bridge.emit)
+        self.monitor = Monitor(bridge.emit, lambda: self.isVisible() and not self.isMinimized())
+        self.surface = Surface(self, self.view)
+        self.desk = Desk(self)
+        for prefix, service in (("app", self.desk), ("chats", self.chats), ("models", self.models), ("monitor", self.monitor),
+                                ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
+            bridge.service(prefix, service)
+        conversation.resting = self.prefs.value("brain/idle_split", True, type=bool)
+        self.know_model()
         self.grip = QSizeGrip(self)
         self.video = QWidget(self)
         self.video.setAttribute(Qt.WA_NativeWindow)
@@ -162,11 +155,38 @@ class App(QMainWindow):
                 self.say(message, self.turn)
                 self.surface.update()
 
-    def google(self, query):
-        import webbrowser
-        from urllib.parse import urlencode
-        url = "https://www.google.com/search?" + urlencode({"q": query})
-        self.job(lambda: webbrowser.open(url), lambda ok: None if ok else self.error("Could not open your browser"))
+    def tell(self, title, text="", bad=False):
+        """A short note in the corner of the window."""
+        self.view.bridge.emit("say", dict(title=title, text=text, bad=bad))
+
+    def know_model(self):
+        def look():
+            return localai.current()["name"], localai.enabled()
+
+        def found(result):
+            self.model_name, self.model_on = result
+        self.job(look, found, lambda _: None)
+
+    def microphones(self):
+        try:
+            host = sd.query_hostapis(sd.default.hostapi)["name"] if sd.default.hostapi is not None else None
+            default = sd.query_devices(kind="input")["hostapi"]
+            return list(dict.fromkeys(d["name"] for d in sd.query_devices() if d["max_input_channels"] and d["hostapi"] == default and host != d["name"]))
+        except (sd.PortAudioError, ValueError, KeyError):
+            return []
+
+    def deed(self, text, chat):
+        """Something typed in a conversation that asks for more than words."""
+        self.heard(text, typed=True)
+        if self.waiting:
+            self.chat_turn = (self.turn, chat)
+        else:
+            self.chats.outcome(chat, self.answer or "That is not possible right now.")
+
+    def told_chat(self, turn, reply):
+        if self.chat_turn and self.chat_turn[0] == turn and reply:
+            chat = self.chat_turn[1]
+            task(lambda: self.chats.outcome(chat, reply))
 
     def toggle_mic(self):
         """One click, one change. A microphone that is still starting is not switched off by a second click."""
@@ -188,7 +208,8 @@ class App(QMainWindow):
                     self.set_wake(True)
             QTimer.singleShot(2500, again)
         else:
-            self.answer = "The microphone did not start. " + reason[:140]
+            self.error("The microphone did not start")
+            self.answer = "Check that it is plugged in and allowed in Windows. " + reason[:140]
 
     def set_wake(self, on, once=False):
         if on and not self.chat_available():
@@ -212,7 +233,7 @@ class App(QMainWindow):
                            and not (self.waiting or self.rendering or self.transcribing),
                            # His own voice saying his name must not wake him.
                            echo=lambda: self.speaking and bool(name_in(self.answer)),
-                           hear=self.transcribe)
+                           hear=self.transcribe, device=self.prefs.value("ui/microphone", ""))
             self.ear = ear
             ear.start()
 
@@ -253,6 +274,7 @@ class App(QMainWindow):
             self.interrupt()
             self.capture_turn=self.turn
             task(self.brain.warm)
+            self.chats.stop()       # the voice always has the model first
         elif kind in ("audio","timeout") and getattr(self,"capture_turn",None)!=self.turn:
             self.capturing=False
             self.volume()
@@ -322,110 +344,7 @@ class App(QMainWindow):
             return True, 0
         return super().nativeEvent(eventType, message)
 
-    def settings(self):
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Musicle   /   Brain")
-        dlg.setMinimumWidth(540)
-        outer = QVBoxLayout(dlg)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea{border:0} QScrollArea QWidget{background:#0b1020}")
-        contents = QWidget()
-        scroll.setWidget(contents)
-        outer.addWidget(scroll)
-        dlg.resize(665, min(820, self.screen().availableGeometry().height() - 80))
-        layout = QVBoxLayout(contents)
-        layout.setContentsMargins(26, 22, 26, 22)
-        layout.setSpacing(12)
-        layout.addWidget(label("Local memory", 26, "#9FE8DC", 600))
-        flags = {}
-        ask = QCheckBox("Ask what I'm working on when Musicle opens")
-        ask.setChecked(self.prefs.value("brain/checkin", True, type=bool))
-        layout.addWidget(ask)
-        overhear = QCheckBox("Catch “Jarvis” in any sentence. Speech is checked on this PC and never saved")
-        overhear.setChecked(self.prefs.value("brain/overhear", True, type=bool))
-        layout.addWidget(overhear)
-        window = QSpinBox()
-        window.setRange(0, 30)
-        window.setSuffix(" seconds of listening after each answer, without “Jarvis”")
-        window.setValue(self.prefs.value("brain/window", 8, type=int))
-        layout.addWidget(window)
-        startup = QCheckBox("Start with Windows, quietly in the tray")
-        startup.setChecked(shell.starts_with_windows())
-        layout.addWidget(startup)
-        stay = QCheckBox("Keep Jarvis listening when I close the window")
-        stay.setChecked(self.prefs.value("brain/stay", True, type=bool))
-        layout.addWidget(stay)
-        for key, title in [
-            ("savechat", "Save conversations locally in Brain"),
-            ("learn", "Learn from songs, likes and stated preferences"),
-            ("awareness", "Use open apps and recent focus for live context (10 minutes in RAM)"),
-            ("occasional", "Occasionally offer help during active sessions"),
-            ("autocopy", "Copy the path automatically for one exact search result"),
-            ("tracking", "Remember foreground apps and estimated active time"),
-            ("projects", "Include VS Code, Cursor and VSCodium workspace names"),
-            ("hotkey", "Ctrl + Alt + J to start and finish speaking in any app"),
-            ("reminders", "Speak a reminder during extended activity"),
-        ]:
-            flags[key] = QCheckBox(title)
-            flags[key].setChecked(self.enabled(key))
-            layout.addWidget(flags[key])
-        flags["projects"].setEnabled(flags["tracking"].isChecked())
-        flags["tracking"].toggled.connect(flags["projects"].setEnabled)
-        mins = QSpinBox()
-        mins.setRange(5, 240)
-        mins.setSuffix(" active minutes")
-        mins.setValue(self.prefs.value("brain/minutes", 60, type=int))
-        layout.addWidget(mins)
-        layout.addWidget(label("Only while Musicle is open. No chat or call capture.", 14))
-        current = self.curr
-        family = self.brain.call("family")
-        approved = QCheckBox("Approve current recording for family mode")
-        approved.setEnabled(bool(current))
-        approved.setChecked(bool(current and current["id"] in family["ids"]))
-        layout.addWidget(approved)
-        history = self.brain.call("summary")
-        log = QPlainTextEdit("\n\n".join(history.values()))
-        log.setReadOnly(True)
-        log.setFixedHeight(106)
-        layout.addWidget(log)
-        actions = box()
-        outer.addLayout(actions)
-
-        def clear():
-            if self.forget_all(dlg):
-                approved.setChecked(False)
-                log.clear()
-
-        def save():
-            for key, flag in flags.items():
-                self.prefs.setValue("brain/" + key, flag.isChecked())
-            self.prefs.setValue("brain/minutes", mins.value())
-            self.prefs.setValue("brain/checkin", ask.isChecked())
-            self.prefs.setValue("brain/overhear", overhear.isChecked())
-            self.prefs.setValue("brain/stay", stay.isChecked())
-            self.prefs.setValue("brain/window", window.value())
-            if startup.isChecked() != shell.starts_with_windows():
-                shell.start_with_windows(startup.isChecked())
-            if current:
-                self.brain.call("approve", track=current, value=approved.isChecked())
-            self.brain.call("settings")
-            self.presence.reset()
-            self.listen_context = None
-            self.hotkey()
-            self.enforce_family()
-            self.sample()
-            dlg.accept()
-
-        actions.addWidget(button("Clear memory", clear))
-        actions.addStretch()
-        actions.addWidget(button("Cancel", dlg.reject))
-        actions.addWidget(button("Save", save))
-        dlg.exec()
-
-    def forget_all(self, parent):
-        if QMessageBox.question(parent, "Clear Brain", "Erase your name, notes, reminders, saved chats, activity, learned associations and family approvals? Library favorites stay.") != QMessageBox.Yes:
-            return False
+    def forget_all(self):
         self.brain.call("clear")
         lib.clear_learning(self.listener)
         self.history.clear()
@@ -436,7 +355,6 @@ class App(QMainWindow):
         self.listen_context = None
         self.scanned = 0
         self.enforce_family()
-        return True
 
     def enforce_family(self):
         mode = self.brain.call("family")
@@ -521,21 +439,71 @@ class App(QMainWindow):
         self.job(lambda: self.brain.offer(observations, due, session.previous, language),
                  deliver, lambda _: session.postpone())
 
-    def say(self, reply, turn):
+    def say(self, reply, turn, aloud=False, shown=True):
+        """Speaks piece by piece. The first sentence is heard while the next ones are still being made."""
         if turn != self.turn or not reply:
             return
+        if shown:
+            self.answer = reply
+            self.told_chat(turn, reply)
+        wanted = self.prefs.value("brain/speak", True, type=bool) and (not self.typed or self.prefs.value("brain/speak_typed", True, type=bool))
+        if not (aloud or wanted):
+            self.follow = False
+            self.volume()
+            return self.stay_open()
         self.rendering = True
         self.volume()
-        self.answer = reply
+        parts = sound.sentences(reply)
+        ready = queue.Queue(2)
+
+        def make():
+            for part in parts:
+                if turn != self.turn or not self.running:
+                    break
+                try:
+                    item = self.synthesize(part)
+                except Exception as problem:
+                    print("Voice failed:", type(problem).__name__, str(problem)[:160])
+                    item = None
+                while turn == self.turn and self.running:
+                    try:
+                        ready.put(item, timeout=.2)
+                        break
+                    except queue.Full:
+                        continue
+                if item is None:
+                    break
+
+        def pieces():
+            for _ in parts:
+                while turn == self.turn and self.running:
+                    try:
+                        item = ready.get(timeout=.1)
+                        break
+                    except queue.Empty:
+                        continue
+                else:
+                    return
+                if item is None:
+                    return
+                yield item
 
         def failed(_):
             if turn == self.turn:
                 self.rendering = False
                 self.follow = False
-                self.status = "Voice unavailable"
+                self.error("The voice did not start")
                 self.volume()
 
-        self.job(lambda:self.synthesize(reply), lambda wav: self.handle(dict(event="speech", wav=wav), turn), failed)
+        def first():
+            rest = pieces()
+            wav = next(rest, None)
+            if wav is None:
+                raise ValueError("No voice")
+            return wav, rest
+
+        task(make)
+        self.job(first, lambda found: self.handle(dict(event="speech", wav=found[0], rest=found[1]), turn), failed)
 
     def dispatch(self, plan, turn, text):
         if turn != self.turn or not plan:
@@ -562,13 +530,17 @@ class App(QMainWindow):
         action = plan["action"]
         self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather")
         self.searching = self.waiting
+        self.acting = self.waiting
         self.status = "Finding a match…" if action == "search" else "Working on it…" if self.waiting else "Jarvis"
         if action not in ("press", "open", "watch", "look_up", "weather") and self.said != (turn, plan["reply"]):
             self.say(plan["reply"], turn)
         if action in ("do", "press", "open", "watch", "look_up", "weather"):
             self.carry_out(plan, turn, text)
         elif action == "control":
-            self.job(lambda: self.agent.use_now(plan), lambda _: self.stay_open())
+            def used(outcome):
+                self.told_chat(turn, outcome["reply"] or "Done, sir.")
+                self.say(outcome["reply"], turn) if outcome["reply"] else self.stay_open()
+            self.job(lambda: self.agent.use_now(plan), used)
         elif action == "play":
             self.strict_request=False
             self.start(plan["track"], True)
@@ -644,8 +616,10 @@ class App(QMainWindow):
             self.showMaximized()
 
     def place_video(self):
-        w = int(min(self.width()*.76, self.height()*.49*16/9))
-        self.video.setGeometry((self.width()-w)//2, int(self.height()*.105), w, w*9//16)
+        left = 204 if self.width() > 1100 else 64       # beside the page list, above the command line
+        room, tall = self.width() - left - 96, self.height() - 56 - 200
+        w = int(min(room, tall * 16 / 9))
+        self.video.setGeometry(left + 48 + (room - w) // 2, 56, w, w * 9 // 16)
 
     def video_mode(self):
         if self.curr and not self.video.isVisible():
@@ -707,7 +681,7 @@ class App(QMainWindow):
                 return finish("Путь скопирован, сэр." if russian else "Path copied, sir.")
             return finish("Не удалось скопировать путь." if russian else "I couldn't copy that path.")
         self.clear_locations()
-        self.waiting = True
+        self.waiting = self.acting = True
         self.status = "Searching local drives…"
 
         def current():
@@ -808,9 +782,13 @@ class App(QMainWindow):
         task(work)
 
     def error(self, msg):
-        self.waiting = self.searching = False
+        self.waiting = self.searching = self.acting = False
         self.status = "●   " + msg[:66]
+        self.told_chat(self.turn, msg)
         self.volume()
+        turn = self.turn
+        # An old problem must not colour the window for ever.
+        QTimer.singleShot(9000, lambda: setattr(self, "status", "Jarvis") if self.turn == turn and self.status.startswith("●") else None)
 
     def start_api(self):
         launched = False
@@ -827,7 +805,7 @@ class App(QMainWindow):
                     "/v1/assistant/speak"
                     not in s.get(URL + "openapi.json", timeout=4).json()["paths"]
                 ):
-                    raise ValueError("Restart the local DJ API and reopen Musicle")
+                    raise ValueError("Restart Jarvis")
                 s.post(URL + "radio/warm", timeout=6).raise_for_status()
                 return s
             except (FileNotFoundError, requests.ConnectionError):
@@ -844,13 +822,18 @@ class App(QMainWindow):
                     )
                     launched = True
                 time.sleep(0.5)
-        raise ValueError("Local DJ did not start")
+        raise ValueError("The speech service did not start")
 
     def ready(self, s):
         self.api = s
         if not self.chat_available():
             return
-        task(self.brain.warm)  # The first turn should not pay for loading the model.
+        def warmed():
+            try:
+                self.brain.warm()       # the first turn should not pay for loading the model
+            finally:
+                self.warm = True
+        task(warmed)
         self.status = "Jarvis"
         if not self.onboarding:
             self.set_wake(self.prefs.value("brain/wake", True, type=bool))
@@ -861,8 +844,8 @@ class App(QMainWindow):
 
     def chat_available(self):
         if self.model_busy or not localai.enabled():
-            self.answer = "Changing model…" if self.model_busy else "Chat is off. Turn on a model in System → Local AI."
-            self.status = "Local AI"
+            self.answer = "One moment, the model is being changed." if self.model_busy else "Choose a model under Models to begin."
+            self.status = "Jarvis"
             return False
         return True
 
@@ -1022,8 +1005,8 @@ class App(QMainWindow):
     def interrupt(self):
         self.presence.quiet_since = time.monotonic()
         self.turn+=1
-        self.speaking=self.follow=self.rendering=self.waiting=self.searching=self.transcribing=False
-        self.energy=0
+        self.speaking=self.follow=self.rendering=self.waiting=self.searching=self.transcribing=self.acting=self.typed=False
+        self.energy, self.bands = 0, []
         if self.ear:
             self.ear.follow.clear()
 
@@ -1031,7 +1014,7 @@ class App(QMainWindow):
         if self.onboarding or not self.chat_available():
             return
         if not self.api:
-            return self.error("Waiting for the local DJ")
+            return self.error("Still waking up")
         if self.capturing and self.ear:
             self.ear.finish.set()
             return
@@ -1047,7 +1030,7 @@ class App(QMainWindow):
         if not self.chat_available():
             return
         if not self.api:
-            return self.error("Waiting for local DJ")
+            return self.error("Still waking up")
         self.interrupt()
         self.waiting = True
         self.status = "Listening…"
@@ -1067,7 +1050,7 @@ class App(QMainWindow):
 
         self.job(lambda: self.brain.greet(history), greet, failed)
 
-    def heard(self, text, spoken=False, named=True, also=""):
+    def heard(self, text, spoken=False, named=True, also="", typed=False):
         text = text.strip()
         if not text:
             return
@@ -1077,6 +1060,7 @@ class App(QMainWindow):
             self.joins, self.open_words = "", (text, time.monotonic())
             self.stay_open(2.5)
         self.interrupt()
+        self.typed = typed
         if playlists.looks_like(text):
             self.volume()
             self.import_links([(link,"") for link in dict.fromkeys(text.split()) if playlists.looks_like(link)])
@@ -1084,7 +1068,7 @@ class App(QMainWindow):
         if not self.chat_available():
             return
         if not self.api:
-            return self.error("Waiting for local DJ")
+            return self.error("Still waking up")
         self.waiting = True
         self.status = "Thinking…"
         if spoken:
@@ -1148,28 +1132,26 @@ class App(QMainWindow):
             self.volume()
 
             def speak():
+                import itertools
+                loud = self.prefs.value("brain/voice_volume", 100, type=int) / 100
                 with wave.open(io.BytesIO(e["wav"])) as f:
                     sr = f.getframerate()
-                    with sd.RawOutputStream(
-                        samplerate=sr, channels=1, dtype="int16",blocksize=sr//50,latency="low"
-                    ) as out:
-                        while (
-                            self.running
-                            and turn == self.turn
-                            and (b := f.readframes(sr // 30))
-                        ):
-                            self.energy = min(
-                                1.0, float(np.std(np.frombuffer(b, "<i2"))) / 5200
-                            )
-                            out.write(b)
-                        if turn!=self.turn or not self.running:
+                with sd.RawOutputStream(samplerate=sr, channels=1, dtype="int16", blocksize=sr//50, latency="low") as out:
+                    for wav in itertools.chain([e["wav"]], e.get("rest", ())):
+                        with wave.open(io.BytesIO(wav)) as f:
+                            while self.running and turn == self.turn and (b := f.readframes(sr // 30)):
+                                x = np.frombuffer(b, "<i2")
+                                self.energy, self.bands = min(1.0, float(np.std(x)) / 5200), sound.bands(x, sr)
+                                out.write(b if loud == 1 else (x * loud).astype("<i2").tobytes())
+                        if turn != self.turn or not self.running:
                             out.abort()
+                            break
 
             def finish(_):
                 if self.turn == turn:
                     self.follow = False
                     self.speaking = False
-                    self.energy = 0
+                    self.energy, self.bands = 0, []
                     self.volume()
                     if self.leaving:
                         self.leaving = False
@@ -1429,6 +1411,9 @@ class App(QMainWindow):
             return
         self.running = False
         self.surface.scan_cancel.set()
+        self.chats.close()
+        self.models.close()
+        self.monitor.close()
         if self.tray:
             self.tray.hide()
         if self.ear:
@@ -1483,6 +1468,7 @@ if __name__ == "__main__":
     HOME.mkdir(parents=True, exist_ok=True)
     with (HOME / "desktop.log").open("a", encoding="utf8", buffering=1) as log:
         sys.stdout = sys.stderr = log
+        logging.basicConfig(stream=log, level=logging.WARNING, format="%(asctime)s %(name)s %(message)s")
         try:
             sys.exit(main())
         except Exception as problem:
@@ -1490,5 +1476,5 @@ if __name__ == "__main__":
             import traceback
             traceback.print_exc()
             ctypes.windll.user32.MessageBoxW(None, f"{problem}\n\nDetails: {HOME / 'desktop.log'}",
-                                             "Musicle could not start", 0x10)
+                                             "Jarvis could not start", 0x10)
             raise

@@ -17,6 +17,7 @@ import chrome
 import conversation
 import file_search
 import pc
+import permissions
 import pointer
 import reading
 import screen
@@ -156,11 +157,11 @@ refuse or want to stop, answer when they give the detail that was asked for, oth
 something unrelated or ask for a different thing."""
 
 QUESTIONS = dict(
-    en=dict(spend_money="This would spend money, sir: {}. Shall I?", send_message="You did not ask me to send anything, sir. Shall I press {}?",
+    en=dict(allowed="{}. May I, sir?", spend_money="This would spend money, sir: {}. Shall I?", send_message="You did not ask me to send anything, sir. Shall I press {}?",
             delete_something="You did not ask me to delete anything, sir. Shall I delete {}?",
             change_account_settings="This would change your account, sir: {}. Shall I?", install_program="This would install something, sir: {}. Shall I?",
             use_my_files_online="Something online wants {} from your files, sir. Shall I?"),
-    ru=dict(spend_money="Это потратит деньги, сэр: {}. Продолжить?", send_message="Вы не просили ничего отправлять, сэр. Нажать {}?",
+    ru=dict(allowed="{}. Разрешите, сэр?", spend_money="Это потратит деньги, сэр: {}. Продолжить?", send_message="Вы не просили ничего отправлять, сэр. Нажать {}?",
             delete_something="Вы не просили ничего удалять, сэр. Удалить {}?",
             change_account_settings="Это изменит ваш аккаунт, сэр: {}. Продолжить?", install_program="Это что-то установит, сэр: {}. Продолжить?",
             use_my_files_online="Что-то в интернете требует {} из ваших файлов, сэр. Продолжить?"))
@@ -393,6 +394,18 @@ class Agent:
         raise Confirm(kind, target)
 
     @staticmethod
+    def allow(job, step, agreed):
+        """The owner's switches come before everything else."""
+        rule, group = permissions.rule(step["tool"]), permissions.OF.get(step["tool"])
+        granted = job.setdefault("granted", set())
+        if agreed == "allowed":
+            granted.add(group)
+        if rule == "off":
+            raise ValueError(f"“{permissions.GROUPS[group][0]}” is switched off in Jarvis' settings. Finish and tell them so.")
+        if rule == "ask" and group not in granted:
+            raise Confirm("allowed", LABELS[step["tool"]].format(**step))
+
+    @staticmethod
     def take(handle):
         """(items, picture, corner, fingerprint) of a window right now."""
         image, corner = screen.picture(handle)
@@ -478,6 +491,8 @@ class Agent:
 
     def use_now(self, step):
         """Scrolling and shortcuts need no thought beyond the words. They happen at once."""
+        if permissions.rule("press") != "on":
+            return dict(reply="That is switched off in my settings, sir.", follow=False, music=None)
         handle, _ = screen.front()
         if not handle:
             return dict(reply="", follow=False, music=None)
@@ -509,6 +524,8 @@ class Agent:
             name = installed
         if not name:
             return self.web_now("", "", reply) if browser else None
+        if permissions.rule("open_app") != "on":
+            return None     # the longer way asks, or says why not
         found, _ = pc.match(name, menu)
         if not found:
             near = pc.sounds_like(name)
@@ -519,6 +536,8 @@ class Agent:
         return self.did(f"opened {found}", reply)
 
     def web_now(self, account, go_to, reply):
+        if permissions.rule("chrome") != "on":
+            return None
         said = chrome.open_chrome(account, go_to)
         if not said.startswith("Chrome is open"):
             return None
@@ -526,6 +545,8 @@ class Agent:
 
     def watch_now(self, query, newest, message, reply):
         """The right video by YouTube's own search, opened in the listener's Chrome. It plays by itself."""
+        if permissions.rule("chrome") != "on":
+            return None
         import music_client
         rows = music_client.request("videos", dict(query=query, newest=newest), 9)
         if not rows:
@@ -556,10 +577,10 @@ class Agent:
         return dict(reply=told["reply"], follow=False, music=None)
 
     def look_up_now(self, query, message):
-        return self.tell_now(message, web.search(query), query)
+        return self.tell_now(message, web.search(query), query) if permissions.rule("search") == "on" else None
 
     def weather_now(self, place, message):
-        return self.tell_now(message, web.weather(place), "weather in " + place) if place else None
+        return self.tell_now(message, web.weather(place), "weather in " + place) if place and permissions.rule("weather") == "on" else None
 
     def did(self, what, reply):
         self.recent = (self.recent + [[what]])[-3:]
@@ -568,7 +589,7 @@ class Agent:
     def press_now(self, what, message, reply, active, progress, earlier=()):
         """Does a single press at once. None when it needs the longer way."""
         handle, program = screen.front()
-        if not handle:
+        if not handle or permissions.rule("press") != "on":
             return None
         screen.raise_up(handle)
         items, image, corner, seen = self.taken(handle)
@@ -601,6 +622,7 @@ class Agent:
 
     def do(self, job, step, agreed):
         name = step["tool"]
+        self.allow(job, step, agreed)
         path = step.get("path") or step.get("source") or ""
         # A web page must not be able to talk Jarvis into carrying private files out.
         outward = name in ("search", "read_page", "chrome", "type")

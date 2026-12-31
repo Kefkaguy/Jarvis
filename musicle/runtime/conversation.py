@@ -8,11 +8,13 @@ from assets import HOME, PROGRAM
 import localai
 import re
 from models import server_args
+from speeds import speeds
 
 PORT = 18781
 URL = f"http://127.0.0.1:{PORT}"
 guard = threading.Lock()
 exiting = threading.Event()
+resting = True      # the owner can keep the whole model on the card
 local = requests.Session()
 
 
@@ -114,7 +116,7 @@ def placement():
 
 def idle_split():
     """Called by the desktop timer. Skip missed intervals and never interrupt an active request."""
-    if exiting.is_set() or not localai.enabled() or not guard.acquire(blocking=False):
+    if exiting.is_set() or not resting or not localai.enabled() or not guard.acquire(blocking=False):
         return
     busy = Starting("inference.lock")
     try:
@@ -259,7 +261,9 @@ def chat(messages, schema, on_reply=None, max_tokens=300, temperature=0.3, slot=
             for row in r.iter_lines(chunk_size=None):
                 if not row.startswith(b"data: ") or row.endswith(b"[DONE]"):
                     continue
-                choices = json.loads(row[6:]).get("choices")
+                data = json.loads(row[6:])
+                speeds.heard(data.get("timings"))
+                choices = data.get("choices")
                 if not choices:
                     continue
                 text += choices[0]["delta"].get("content") or ""

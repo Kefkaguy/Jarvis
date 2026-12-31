@@ -7,7 +7,6 @@ import ctypes as ct
 import os
 import platform
 import shutil
-import subprocess
 import sys
 
 GIB = 2 ** 30

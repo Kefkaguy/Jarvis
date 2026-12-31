@@ -15,6 +15,7 @@ import time
 import wave
 import numpy as np
 import sounddevice as sd
+import sound
 from assets import HOME
 
 NAMES = ("jarvis", "джарвис")
@@ -115,7 +116,7 @@ class Listener(threading.Thread):
     """Sends listen, audio (wav, how sure, transcript or None), overheard (wav, open), timeout and error."""
 
     def __init__(self, send, blocked, once=False, following=lambda: True, output_active=lambda: False,
-                 overhear=lambda: False, echo=lambda: False, hear=None):
+                 overhear=lambda: False, echo=lambda: False, hear=None, device=""):
         super().__init__(daemon=True)
         self.send, self.blocked, self.once = send, blocked, once
         self.following = following
@@ -123,6 +124,8 @@ class Listener(threading.Thread):
         self.overhear = overhear
         self.echo = echo
         self.hear = hear
+        self.device = device or None    # part of a device name, or whatever Windows uses
+        self.bands = []
         self.open_until = 0.    # no name needed before this moment
         self.writer = ThreadPoolExecutor(1, thread_name_prefix="writer")
         self.stop = threading.Event()
@@ -140,14 +143,15 @@ class Listener(threading.Thread):
     def is_open(self):
         return time.monotonic() < self.open_until
 
-    @staticmethod
-    def open_microphone():
-        rate = 16000
+    def open_microphone(self):
+        rate, device = 16000, self.device
+        if device and not any(d["name"] == device and d["max_input_channels"] for d in sd.query_devices()):
+            device = None       # unplugged, so the standard one takes over
         try:
-            sd.check_input_settings(samplerate=rate, channels=1, dtype="int16")
+            sd.check_input_settings(device=device, samplerate=rate, channels=1, dtype="int16")
         except sd.PortAudioError:
-            rate = int(sd.query_devices(kind="input")["default_samplerate"])
-        return sd.RawInputStream(samplerate=rate, blocksize=round(rate*.08), channels=1, dtype="int16"), rate
+            rate = int(sd.query_devices(device, "input")["default_samplerate"])
+        return sd.RawInputStream(device=device, samplerate=rate, blocksize=round(rate*.08), channels=1, dtype="int16"), rate
 
     def run(self):
         try:
@@ -251,7 +255,7 @@ class Listener(threading.Thread):
 
                     frames.append(pcm)
                     elapsed += 1
-                    self.level = level
+                    self.level, self.bands = level, sound.bands(x, 16000)
                     if detector and mode == "wake" and sure != "sure" and detector.detect(x) == "sure":
                         sure = "sure"
                     if speech:

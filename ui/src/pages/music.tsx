@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { call, on } from '../bridge'
 import { clock } from '../format'
 import { act, live, memory } from '../store'
-import { Button, complain, Empty, Icon, IconButton, Over, Range, toast } from '../ui'
+import { Button, complain, Empty, Icon, IconButton, Over, Range, Switch, toast } from '../ui'
 
 interface Catalogue { key: string; rows: [string, string, boolean][]; groups: [string, string][]; total: number; version: number }
 const catalogue = signal<Catalogue | null>(null), queue = signal(false), importing = signal(''), importer = signal(false)
@@ -42,7 +42,8 @@ export function Importer() {
     <div class="acts"><Button kind="plain" onClick={() => importer.value = false}>Close</Button><Button kind="main" disabled={!links.length} busy={!!importing.value} onClick={() => act('batch', JSON.stringify(links.map(link => ({ link, activity }))))}>Add playlists</Button></div></Over>
 }
 export function Music() {
-  const c = catalogue.value, s = live.value, [query, find] = useState(''), [limit, more] = useState(80)
+  const c = catalogue.value, s = live.value, [query, find] = useState(''), [limit, more] = useState(80), [family, know] = useState<any>(null)
+  useEffect(() => { call('app.family').then(know).catch(() => {}) }, [s.track])
   useEffect(() => { queue.value = false; act('library'); return () => { act('dismiss') } }, [])
   const groups: [string, string][] = [['all', 'Everything'], ['favorites', 'Favourites'], ...(c?.groups ?? []).map(g => [String(g[0]), g[1]] as [string, string])]
   const q = query.toLowerCase(), rows = (c?.key !== 'queue' ? c?.rows ?? [] : []).map((r, i) => [r, i] as const).filter(([r]) => !q || (r[0] + ' ' + r[1]).toLowerCase().includes(q))
@@ -51,6 +52,7 @@ export function Music() {
     <div class="pair enter" style="--i:1"><nav aria-label="Library">{groups.map(([key, name]) => <button type="button" key={key} class="cut" aria-current={c?.key === key} onClick={() => { more(80); act('catalog', key) }}>{name}</button>)}
       <div style="height:18px" /><span class="dim" style="padding:0 12px 6px;font-size:12.5px">Connect</span>{[['connect', 'Spotify'], ['youtube', 'YouTube'], ['file', 'From a file']].map(([k, n]) => <button type="button" key={k} onClick={() => act(k)}>{n}</button>)}</nav>
       <div><input class="field" placeholder="Filter songs and artists" aria-label="Filter" value={query} onInput={e => { find(e.currentTarget.value); more(80) }} style="margin-bottom:8px" />
+        {family?.track && <div class="item" style="border-top:1px solid var(--edge);margin:8px 0"><div class="grow">Allow “{family.track}” in family mode<div class="sub">{family.active ? 'Family mode is on, only allowed songs play' : 'Say “only music that is safe for children” to switch it on'}</div></div><Switch label="Allowed in family mode" on={family.on} change={v => call('app.family', { on: v }).then(know).catch(complain)} /></div>}
         {rows.slice(0, limit).map(([r, i]) => <button type="button" class="song" key={i} onClick={() => play(c!, i)}><span class="grow"><span class="cut" style="display:block">{r[0]}</span><span class="cut dim" style="display:block;font-size:13px">{r[1]}</span></span>{!r[2] && <span class="tag">Will be searched</span>}</button>)}
         {c && !rows.length && <Empty title={query ? 'Nothing found' : 'Nothing here yet'}>{!query && <p>Add a public playlist, or say “Jarvis, play something calm”.</p>}</Empty>}</div></div>
   </div></div></div>

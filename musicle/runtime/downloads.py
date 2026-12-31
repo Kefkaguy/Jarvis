@@ -5,7 +5,6 @@ HTTP range request, then the whole file is checked against its checksum before i
 """
 from collections import deque
 from pathlib import Path
-import hashlib
 import json
 import logging
 import os

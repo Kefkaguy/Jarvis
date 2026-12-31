@@ -1,7 +1,9 @@
 """What the PC and each part of Jarvis is doing right now. All of it is measured, unknown values stay None."""
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
+import os
 import threading
 import time
 import psutil
@@ -9,8 +11,9 @@ import requests
 import hardware
 from assets import HOME
 from rpc import method
+from speeds import speeds
 
-PORTS = dict(language=18781, pointing=18782, speech=8778)
+PORTS = dict(language=18781, pointing=18782, speech=int(os.getenv("DJK_PORT", "8778")))
 OURS = {"llama-server.exe", "brain.exe", "node.exe", "python.exe", "pythonw.exe", "qtwebengineprocess.exe"}
 
 
@@ -63,7 +66,7 @@ class Monitor:
                 role = self.role(p, name)
                 watch = self.known.setdefault(p.pid, p)
                 row = found.setdefault(role, dict(role=role, memory=0, cpu=0., count=0))
-                row["memory"] += watch.memory_info().private if hasattr(watch.memory_info(), "private") else watch.memory_info().rss
+                row["memory"] += watch.memory_info().rss
                 row["cpu"] += watch.cpu_percent() / psutil.cpu_count()
                 row["count"] += 1
             except psutil.Error:
@@ -81,7 +84,7 @@ class Monitor:
     def answers(self, port, path, headers=None):
         began = time.perf_counter()
         try:
-            r = self.session.get(f"http://127.0.0.1:{port}{path}", timeout=1.5, headers=headers)
+            r = self.session.get(f"http://127.0.0.1:{port}{path}", timeout=(.35, 1.5), headers=headers)
             return r.status_code, round(1000 * (time.perf_counter() - began))
         except requests.RequestException:
             return None, None
@@ -91,21 +94,24 @@ class Monitor:
         """Asks every service directly whether it is there."""
         import conversation
         import localai
+        try:
+            key = {"Authorization": "Bearer " + (HOME / "token").read_text().strip()}
+        except OSError:
+            key = {}
+        with ThreadPoolExecutor(3) as pool:     # a closed port takes Windows a moment, so all are asked together
+            asked = {k: pool.submit(self.answers, PORTS[k], *way) for k, way in dict(
+                language=("/health",), speech=("/v1/health", key), pointing=("/health",)).items()}
         out = []
-        code, ms = self.answers(PORTS["language"], "/health")
+        code, ms = asked["language"].result()
         note = conversation.placement()
         chosen = localai.current()
         out.append(dict(id="language", name="Language model", detail=chosen["name"], ms=ms,
                         state="off" if not localai.enabled() else "ready" if code == 200 else "loading" if code == 503 else "resting",
                         layers=[note["layers"], chosen["layers"] + 1] if note else None, idle=bool(note.get("idle"))))
-        try:
-            key = {"Authorization": "Bearer " + (HOME / "token").read_text().strip()}
-        except OSError:
-            key = {}
-        code, ms = self.answers(PORTS["speech"], "/v1/health", key)
+        code, ms = asked["speech"].result()
         out.append(dict(id="speech", name="Speech and music", detail="Hearing, voice and song search", ms=ms,
                         state="ready" if code == 200 else "off"))
-        code, ms = self.answers(PORTS["pointing"], "/health")
+        code, ms = asked["pointing"].result()
         out.append(dict(id="pointing", name="Pointing model", detail="Loads when the screen is used", ms=ms,
                         state="ready" if code == 200 else "loading" if code == 503 else "resting"))
         return out
@@ -131,19 +137,6 @@ def weigh(path):
         return 0
 
 
-class Speeds:
-    """The engine reports how fast it was after every answer. The last report is kept for the monitor."""
-    def __init__(self):
-        self.last = None
-
-    def heard(self, timings):
-        if not isinstance(timings, dict) or not timings.get("predicted_n"):
-            return
-        self.last = dict(rate=round(timings.get("predicted_per_second") or 0, 1), words=timings["predicted_n"],
-                         first=round((timings.get("prompt_ms") or 0)), at=time.time())
-
-
-speeds = Speeds()
 if __name__ == "__main__":
     watch = Monitor(lambda *_: None)
     time.sleep(1.1)

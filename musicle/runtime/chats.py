@@ -15,7 +15,7 @@ import uuid
 import conversation
 import localai
 from assets import HOME
-from monitor import speeds
+from speeds import speeds
 from rpc import Problem, method
 
 DB = HOME / "conversations.sqlite"

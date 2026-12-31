@@ -12,7 +12,7 @@ import recommend
 import setup_steps
 from assets import HOME, PROGRAM
 from downloads import LOG, Manager
-from monitor import speeds
+from speeds import speeds
 from rpc import Problem, method
 
 CHOICE = HOME / "install.json"      # profile and options of this installation
