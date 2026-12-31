@@ -31,6 +31,11 @@ export function Chat() {
   useEffect(() => { const t = setTimeout(() => loadHeads(query), 160); return () => clearTimeout(t) }, [query])
   useEffect(() => { stick.current = true; box.current?.focus() }, [chat])
   useEffect(() => { if (stick.current && flow.current) flow.current.scrollTop = flow.current.scrollHeight }, [list, words])
+  // The player, a taller message or a smaller window take room away. Whoever was reading the end stays there.
+  useEffect(() => {
+    const f = flow.current!, watch = new ResizeObserver(() => { if (stick.current) f.scrollTop = f.scrollHeight })
+    watch.observe(f); return () => watch.disconnect()
+  }, [])
   useEffect(() => { const b = box.current; if (b) { b.style.height = '0'; b.style.height = Math.min(220, b.scrollHeight) + 'px' } }, [text])
   const send = async () => {
     const body = text.trim(), sent = files

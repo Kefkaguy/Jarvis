@@ -98,7 +98,7 @@ b.mono{font-weight:300!important}
 .bar .win{width:44px;height:44px;display:grid;place-items:center;color:var(--ash);transition:color var(--quick),background var(--quick)}
 .bar .win:hover{color:var(--bone);background:var(--veil2)}.bar .win.close:hover{background:#c93c2e}
 .bar .win svg{width:14px;height:14px}
-.shell{position:absolute;inset:0;display:grid;grid-template-columns:var(--rail) 1fr;transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
+.shell{position:absolute;inset:0;display:grid;grid-template-columns:var(--rail) minmax(0,1fr);grid-template-rows:minmax(0,1fr);transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
 
 /* rail */
 .rail{display:flex;flex-direction:column;padding:0 12px 14px;position:relative;z-index:21}
@@ -199,8 +199,10 @@ div:first-child>.group:first-child,.split .group:first-child{margin-top:0}
 .playing .command{bottom:104px}.playing .home aside{bottom:186px}
 
 /* conversation */
-.chat{display:grid;grid-template-columns:252px 1fr;height:100%;transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
-.chat.closed{grid-template-columns:0 1fr}.chat.closed .side{visibility:hidden;padding-inline:0;border:0;overflow:hidden}
+/* The row may not grow with the conversation, or the message box leaves the window */
+.chat{display:grid;grid-template-columns:252px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;transition:grid-template-columns .28s cubic-bezier(.2,.8,.2,1)}
+.chat.closed{grid-template-columns:0 minmax(0,1fr)}
+.playing .chat .side{padding-bottom:84px}.chat.closed .side{visibility:hidden;padding-inline:0;border:0;overflow:hidden}
 .chat .side{transition:visibility .28s}.chat.closed .top{padding-left:14px}
 .chat .side{border-right:1px solid var(--edge);display:flex;flex-direction:column;padding:56px 12px 12px;min-height:0}
 .chat .side .find{display:flex;gap:6px;margin-bottom:10px}
@@ -210,7 +212,7 @@ div:first-child>.group:first-child,.split .group:first-child{margin-top:0}
 .past .entry .cut{display:block}.past .entry small{font-size:12.5px;color:var(--ash);display:block}
 .chat .main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
 .chat .top{height:56px;padding:0 150px 0 28px;display:flex;align-items:center;gap:8px;flex:none;position:relative;z-index:22}
-.chat .flow{flex:1;overflow:auto;padding:12px 28px 24px}
+.chat .flow{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable both-edges;padding:12px 18px 24px}
 .chat .flow>div{max-width:720px;margin:0 auto}
 .said{margin:0 0 28px;position:relative}
 .said.you{display:flex;flex-direction:column;align-items:flex-end}
