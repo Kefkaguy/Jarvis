@@ -8,6 +8,7 @@ from conversation import infer
 import apps
 import localai
 import sight
+import you
 import russian
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog
@@ -276,7 +277,7 @@ class Surface(QObject):
         profile=a.brain.call("context",learn=False)
         self.setup.emit(json.dumps(dict(name=profile["name"],interests=profile["interests"] or "",
             apps=profile["apps"],detected=self.detected(),learn=a.enabled("learn"),tracking=a.enabled("tracking"),
-            quiet=a.prefs.value("intro/quiet",False,type=bool),
+            quiet=a.prefs.value("intro/quiet",False,type=bool),met=bool(you.load().get("done")),
             wake=a.prefs.value("brain/wake",True,type=bool))))
 
     def detected(self):
@@ -350,9 +351,12 @@ class Surface(QObject):
         a = self.app
         if key=="ready":
             self.timer.start(50)
+            you.apply(a.brain.call, a.agenda)       # answers given in the setup, before he had a memory
             self.update()
             if a.onboarding:
                 self.begin_setup()
+            elif not you.load():                    # he was here before these questions were
+                self.setup.emit(json.dumps(dict(meet=True)))
         elif key=="setup":
             return self.begin_setup()
         elif key=="suggest":

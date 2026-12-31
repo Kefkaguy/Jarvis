@@ -5,7 +5,7 @@ import { call, connect, on } from './bridge'
 import { Core } from './core'
 import css from './style.css'
 import { act, copy, go, install, live, loadHeads, loadTalk, loadParts, loadPrefs, memory, page, palette, prefs, quiet, set, show, talk, wide } from './store'
-import { asked, complain, Dialogs, Icon, IconButton, Over, Toasts } from './ui'
+import { asked, complain, Dialogs, Icon, IconButton, Over, toast, Toasts } from './ui'
 import { WindowBar } from './window'
 import { Home } from './pages/home'
 import { Chat } from './pages/chat'
@@ -16,6 +16,7 @@ import { Connect, Importer, Music, Player, Queue } from './pages/music'
 import { Models } from './pages/models'
 import { System } from './pages/system'
 import { Settings } from './pages/settings'
+import { Meet, meeting } from './meet'
 import { setup, Welcome } from './pages/setup'
 import { signal } from '@preact/signals'
 
@@ -44,9 +45,9 @@ function panels() {
 }
 let core: Core
 function place() {
-  const w = innerWidth, h = innerHeight, rail = wide.value ? 204 : 64, welcome = !!setup.value, home = page.value === 'home' && !welcome, track = !!live.value.track, talking = home && talk.value.messages.length > 0
+  const w = innerWidth, h = innerHeight, rail = wide.value ? 204 : 64, welcome = !!setup.value, asking = !welcome && meeting.value, home = page.value === 'home' && !welcome, track = !!live.value.track, talking = home && talk.value.messages.length > 0
   const x = welcome ? w * .235 : home ? rail + (w - rail) / 2 : rail > 100 ? 36 : 32, y = welcome ? h * .47 : talking ? Math.max(92, h * .135) : home ? h * (track ? .355 : .385) : 46, size = welcome ? Math.min(w * .19, h * .27) : talking ? Math.min(74, h * .085) : home ? Math.min((w - rail) * .235, h * (track ? .2 : .235)) : 15
-  core.place = { x, y, size }
+  core.place = asking ? { x: 74, y: 78, size: 26 } : { x, y, size }
   document.body.style.setProperty('--cx', x + 'px'); document.body.style.setProperty('--cy', y + 'px')
   document.getElementById('backdrop')!.style.opacity = home || welcome ? '1' : '.55'
   requestAnimationFrame(() => {
@@ -59,7 +60,7 @@ function App() {
   const s = live.value, Page = PAGES.find(p => p[0] === page.value)![3], busy = install.value?.busy
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (setup.value) return
+      if (setup.value || meeting.value) return
       if (e.key === 'Escape' && !asked() && !palette.value) { if (paths.value) paths.value = null; else go('home') }
       if (!e.ctrlKey || e.altKey) return
       const n = '123456789'.indexOf(e.key), k = e.code
@@ -72,6 +73,7 @@ function App() {
     addEventListener('keydown', keys); return () => removeEventListener('keydown', keys)
   }, [])
   if (setup.value) return <><WindowBar /><Welcome /><Toasts /></>
+  if (meeting.value) return <><WindowBar /><Meet onDone={kept => { meeting.value = false; if (kept) toast('I will remember that', 'You find it under Memory and in the calendar.') }} /><Toasts /></>
   return <div class={`shell ${wide.value ? '' : 'slim'} ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
     <div class="rail"><div class="brand"><span class="grow">Jarvis</span>{wide.value && <IconButton icon="panel" label="Close the side panel (Ctrl B)" onClick={() => set('rail', false)} />}</div>
       {!wide.value && prefs.value.rail === false && <button type="button" class="nav" title="Open the side panel (Ctrl B)" aria-label="Open the side panel" onClick={() => set('rail', true)}><Icon name="panel" /></button>}

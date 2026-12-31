@@ -85,6 +85,60 @@ def picture(handle):
     return image
 
 
+class Camera:
+    """Many small pictures of one window. What Windows needs for it is made once, and only the small picture is copied."""
+
+    def __init__(self, handle, wide):
+        self.handle, self.wide, self.size = handle, wide, None
+        self.desk = user.GetDC(None)
+        self.parts = []
+
+    def fit(self, width, height):
+        self.free()
+        gdi = screen.gdi
+        self.size, self.small = (width, height), (min(self.wide, width), round(height * min(1, self.wide / width)))
+        for w, h in (self.size, self.small):
+            memory, bitmap = gdi.CreateCompatibleDC(self.desk), gdi.CreateCompatibleBitmap(self.desk, w, h)
+            self.parts.append((memory, bitmap, gdi.SelectObject(memory, bitmap)))
+        gdi.SetStretchBltMode(self.parts[1][0], 4)      # halftone, so words stay readable
+        self.data = ct.create_string_buffer(self.small[0] * self.small[1] * 4)
+
+    def shoot(self):
+        """(bytes, image). Equal bytes mean that nothing moved."""
+        rect, gdi = wt.RECT(), screen.gdi
+        if not user.GetWindowRect(wt.HWND(self.handle), ct.byref(rect)) or user.IsHungAppWindow(wt.HWND(self.handle)):
+            raise ValueError("That window cannot be seen now.")
+        width, height = rect.right - rect.left, rect.bottom - rect.top
+        if width < 80 or height < 80:
+            raise ValueError("That window is not visible.")
+        if (width, height) != self.size:
+            self.fit(width, height)
+        (large, _, _), (little, bitmap, old) = self.parts
+        user.PrintWindow(wt.HWND(self.handle), large, 2)
+        w, h = self.small
+        gdi.StretchBlt(little, 0, 0, w, h, large, 0, 0, width, height, 0x00CC0020)
+
+        class Header(ct.Structure):
+            _fields_ = [("size", wt.DWORD), ("w", wt.LONG), ("h", wt.LONG), ("planes", wt.WORD), ("bits", wt.WORD), ("rest", wt.DWORD * 6)]
+        read = lambda: gdi.GetDIBits(little, bitmap, 0, h, self.data, ct.byref(Header(40, w, -h, 1, 32)), 0) and self.data.raw
+        raw = read()
+        if raw.count(raw[:4]) > .98 * w * h:        # some games only show themselves on the real screen
+            gdi.StretchBlt(little, 0, 0, w, h, self.desk, rect.left, rect.top, width, height, 0x00CC0020)
+            raw = read()
+        return raw, QImage(raw, w, h, w * 4, QImage.Format_RGB32)
+
+    def free(self):
+        for memory, bitmap, old in self.parts:
+            screen.gdi.SelectObject(memory, old)
+            screen.gdi.DeleteObject(bitmap)
+            screen.gdi.DeleteDC(memory)
+        self.parts, self.size = [], None
+
+    def close(self):
+        self.free()
+        user.ReleaseDC(None, self.desk)
+
+
 # --- what a program is, looked up once and then known
 
 def programs():

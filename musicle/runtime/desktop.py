@@ -14,6 +14,7 @@ from chats import Chats
 from agenda import Agenda
 from mail import Mail
 from live import Live
+import you
 from desk import Desk
 from listener import Listener, name_in, only_name, request_in
 from models_admin import Models
@@ -465,6 +466,7 @@ class App(QMainWindow):
 
     def forget_all(self):
         self.brain.call("clear")
+        you.FILE.unlink(missing_ok=True)
         lib.clear_learning(self.listener)
         self.new_thread()
         self.sight.forget()

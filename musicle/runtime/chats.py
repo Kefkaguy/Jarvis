@@ -49,7 +49,8 @@ ROUTE = """Decide how Jarvis handles message, the latest thing said in conversat
 request: what the person wants from Jarvis with message, as one complete sentence that is understood without the conversation, in the language of
   message. Yes, do it, go on or a single word takes its meaning from what Jarvis said or offered just before, so write out what they agree to.
   Yes to "do you need anything?" means: "I do need something, ask me what." A complaint that Jarvis did not do a thing, or could not, asks for
-  that thing again. A correction changes the earlier wish. Never repeat a sentence of Jarvis.
+  that thing again. A correction changes the earlier wish. When Jarvis just showed a 3D model or a drawing, “show me a …”
+  and “now a …” ask for that thing in the same way, a table or a chair is then furniture: “show me a table in 3D”. Never repeat a sentence of Jarvis.
 about: whom or what the answer is about. jarvis: himself, his plans, feelings, opinions, abilities, or what he just said.
   their name: they say what to call them, also as a mere answer to that question. them: the person, what they tell of
   themselves and their work, their taste, habits, name, plans, and what Jarvis knows or remembers of them. talk: a greeting, a joke, a remark or a mood that asks for no facts.
@@ -73,19 +74,27 @@ answer: everything else: making a small tool, a game, a chart, a drawing or a 3D
 queries: for search one to three short web searches that look for different things, in the words a headline would use, such as "best anime of 2026" or "Roblox most
   popular games 2026", with the year where it matters. Mostly in English, one in their language when that differs. Otherwise empty.
 """ + cards.WHEN
-ROUTED = dict(type="object", additionalProperties=False, required=["request", "about", "about_picture", "kind", "queries", "show"], properties=dict(show=dict(type="string", enum=cards.KINDS),
+ROUTED = dict(type="object", additionalProperties=False, required=["request", "about", "about_picture", "kind", "queries", "show"], properties=dict(
     about=dict(type="string", enum=["jarvis", "their name", "them", "talk", "time", "world"]),
     request=dict(type="string", minLength=8, maxLength=300), about_picture=dict(type="boolean"), kind=dict(type="string", enum=["answer", "search", "deed", "screen"]),
-    queries=dict(type="array", maxItems=3, items=dict(type="string", maxLength=90))))
+    queries=dict(type="array", maxItems=3, items=dict(type="string", maxLength=90)), show=dict(type="string", enum=cards.KINDS)))
 
-FIRST = dict(questions="Preparing questions", model_3d="Looking for a 3D model", tool="Building it")       # these are the answer, words only lead to them
+FIRST = dict(questions="Preparing questions", model_3d="Looking for a 3D model", tool="Building it", drawing="Drawing",
+             collection_3d="Opening the 3D collection")       # these are the answer, words only lead to them
 CARDED = dict(       # the last thing the model reads, since a request to make something tempts it to make it in words
     tool="You have already built what they ask for. It works and appears right below your words. Lead to it in one short sentence, without explaining it, without "
          "repeating what is in it and without code.",
-    model_3d="You have already found a 3D model of {} that they can turn. It appears right below your words. Say in one to three sentences what is interesting about the "
-             "thing itself, not about the model or where it is.",
+    model_3d="You have already found a 3D model of {} that they can turn. It appears right below your words. Say in one to three sentences what is interesting about "
+             "such things in general. You have not seen the model, so not a word about how it looks, its colour, material or shape.",
+    collection_3d="You have a collection of 311 things in 3D, from animals, food, furniture and buildings to planets, knights and spaceships, and every molecule besides. It appears right "
+                  "below your words with a search field, and a press shows the thing. Say so in one or two short sentences.",
     questions="You have already prepared a form with buttons, “{}”. It appears right below your words and asks everything. Lead to it in one short sentence and ask nothing yourself.",
-    drawing="Your finished drawing appears right below your words. Hand it over with one short sentence, the way a person gives somebody a picture. No brackets, no code, no description of it.")
+    drawing="Your finished picture appears right below your words. Hand it over with one short sentence, the way a person gives somebody a picture. No brackets, no code, no description of it.")
+
+FAILED = dict(      # nothing came out, and he says so instead of pretending
+    model_3d="You looked in your collection of 311 things in 3D and it has nothing like that. Say so in one short sentence and name one or two things nearby in meaning that may be in it.",
+    drawing="You have no picture pieces for that, so there is no drawing. Say so in one short sentence and offer no code.",
+    tool="Building it did not work this time. Say so in one short sentence and ask them to say it a little differently. No code.")
 
 LEARN = """Read what a person said to their assistant Jarvis. facts: what will still be true and useful in a month: what they make, own, play, like
 or dislike, their work, plans and people, how they want to be answered.
@@ -345,8 +354,10 @@ class Chats:
                 card = cards.make(wanted, way["request"], "", research.shown(sources) if sources else "")
                 if card:
                     done = CARDED[wanted].format(card.get("title") or card.get("name", ""))
-            if wanted == "drawing":
-                done = CARDED["drawing"]
+                    if card.get("missing"):
+                        done += " You had no piece for " + ", ".join(card["missing"]) + ", so do not mention that as part of it."
+                else:
+                    done = FAILED.get(wanted, "")
             began = time.monotonic()
             for piece in self.stream(chat, warmth if not extra else .2, stop, facts, extra, view, way["request"], done):
                 said += piece
@@ -355,13 +366,9 @@ class Chats:
             if card:
                 facts["card"] = card
             elif wanted not in ("none", *FIRST) and not stop.is_set() and said.strip():
-                self.step(chat, dict(sliders="Building the sliders", chart="Drawing the chart", drawing="Drawing")[wanted])
+                self.step(chat, dict(sliders="Building the sliders", chart="Drawing the chart")[wanted])
                 if card := cards.make(wanted, way["request"], said, research.shown(sources) if sources else ""):
                     facts["card"] = card
-                elif wanted == "drawing":       # his words promised it
-                    sorry = "\n\nПростите, рисунок не получился." if conversation.script(way["request"]) == "Russian" else "\n\nForgive me, sir, the drawing did not turn out."
-                    said += sorry
-                    self.emit("chat", dict(chat=chat, kind="words", text=sorry))
             if sources:
                 said = research.checked(said, sources)
                 facts["sources"] = research.cited(said, sources)
@@ -422,7 +429,7 @@ class Chats:
             way.update(kind="deed", queries=[])
         if way["show"] == "tool" and way["kind"] != "deed" and way["about"] in ("them", "time") and self.theirs(way["request"]):
             way.update(show="none", kind="deed", queries=[])
-        if way["show"] in ("questions", "model_3d", "drawing") and way["kind"] == "search":     # the card is the answer, or asks first
+        if way["show"] in ("questions", "model_3d", "collection_3d", "drawing") and way["kind"] == "search":     # the card is the answer, or asks first
             way.update(kind="answer", queries=[])
         if way["kind"] == "search" and not way["queries"]:
             way["queries"] = [way["request"][:90]]
@@ -560,7 +567,7 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
             if view and not out:
                 images = [view]
             if done and not out:
-                text = (f"{extra}\n\n---\n" if extra else "") + f"Their message: {text}\n\n{done} Write in {conversation.script(body or meant or 'a')}."
+                text = (f"{extra}\n\n---\n" if extra else "") + f"Their message: {text}\n\n(Only for you, never repeat it: {done}) Write in {conversation.script(body or meant or 'a')}."
             elif extra and not out:       # what was found stands right beside the question, there it is really used
                 text = (f"{extra}\n\n---\nTheir message: {text}" + (f"\nWhat it means here: {meant}" if meant and meant != body else "")
                         + f"\nAnswer it now, in {conversation.script(body or meant or 'a')}, from what stands above.")

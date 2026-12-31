@@ -3,12 +3,13 @@ import { signal } from '@preact/signals'
 import { useEffect, useState } from 'preact/hooks'
 import { call, on } from '../bridge'
 import { act, live } from '../store'
+import { meeting } from '../meet'
 import { Button, Icon, IconButton, Switch } from '../ui'
 
 interface App { exe: string; name: string; open: boolean }
-interface Setup { name: string; interests: string; apps: Record<string, string>; detected: App[]; learn: boolean; tracking: boolean; wake: boolean; quiet: boolean }
+interface Setup { name: string; interests: string; apps: Record<string, string>; detected: App[]; learn: boolean; tracking: boolean; wake: boolean; quiet: boolean; met?: boolean }
 export const setup = signal<Setup | null>(null)
-on('setup', s => { setup.value = s })
+on('setup', s => { if (s.meet) meeting.value = true; else setup.value = s })
 on('inventory', found => { if (setup.value) setup.value = { ...setup.value, detected: found } })
 on('suggested', r => { if (setup.value) setup.value = { ...setup.value, apps: { ...r.apps, ...setup.value.apps } } })
 on('executable', exe => { if (setup.value) setup.value = { ...setup.value, apps: { ...setup.value.apps, [exe]: '' } } })
@@ -16,7 +17,8 @@ const STEPS = ['You', 'Interests', 'Apps', 'Music']
 const HEAD = [['What should I call you?', 'I am Jarvis. I live on this PC and I am here when you need me.'], ['What do you enjoy?', 'Games, work, creative tools. It helps me understand what you are doing.'], ['Which apps go with what?', 'Pick what you use and say what for. Leave out what does not matter.'], ['Bring your music', 'Public Spotify or YouTube playlists, if you like. You can add them later as well.']]
 
 export function Welcome() {
-  const s = setup.value!, [step, go] = useState(0), [links, paste] = useState(''), [query, find] = useState(''), edit = (change: Partial<Setup>) => { setup.value = { ...setup.value!, ...change } }
+  const s = setup.value!, [step, go] = useState(s.met ? 2 : 0),      // name and interests are known from the first questions
+    [links, paste] = useState(''), [query, find] = useState(''), edit = (change: Partial<Setup>) => { setup.value = { ...setup.value!, ...change } }
   useEffect(() => { document.querySelector<HTMLElement>('.stage input.field,.stage textarea')?.focus() }, [step])
   const finish = (skip: boolean) => {
     act('complete', JSON.stringify({ skip, name: s.name, interests: s.interests, apps: Object.fromEntries(Object.entries(s.apps).filter(e => e[1].trim())), learn: s.learn, tracking: s.tracking, wake: s.wake, links: links.split(/\s+/).filter(Boolean).map(link => ({ link, activity: '' })) }))
@@ -35,5 +37,5 @@ export function Welcome() {
           <input class="field" style="margin:14px 0 10px" placeholder="Find an app" aria-label="Find an app" value={query} onInput={e => find(e.currentTarget.value)} /><div style="display:flex;flex-wrap:wrap;gap:6px;max-height:112px;overflow:auto">{free.map(a => <Button key={a.exe} style="height:30px;font-size:13px" onClick={() => edit({ apps: { ...s.apps, [a.exe]: '' } })}>{a.open && <i style="width:5px;height:5px;border-radius:50%;background:var(--ion)" />}{a.name}</Button>)}</div><Check k="tracking" label="Remember which apps I use and for how long" /></>}
         {step === 3 && <><textarea class="field" rows={4} value={links} placeholder="https://open.spotify.com/playlist/…" aria-label="Playlist links" onInput={e => paste(e.currentTarget.value)} /><Check k="learn" label="Learn my taste from what I play and like" /></>}
       </div>
-      <div class="acts enter" style="--i:3">{step > 0 && <Button kind="plain" big onClick={() => go(step - 1)}>Back</Button>}<Button kind="main" big type="submit">{step === 3 ? 'Meet Jarvis' : 'Continue'}</Button><span class="grow" /><Button kind="plain" onClick={() => finish(true)}>Skip</Button></div></form></div>
+      <div class="acts enter" style="--i:3">{step > (s.met ? 2 : 0) && <Button kind="plain" big onClick={() => go(step - 1)}>Back</Button>}<Button kind="main" big type="submit">{step === 3 ? 'Meet Jarvis' : 'Continue'}</Button><span class="grow" /><Button kind="plain" onClick={() => finish(true)}>Skip</Button></div></form></div>
 }

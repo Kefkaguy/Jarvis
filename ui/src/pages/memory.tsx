@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { act, memory, Row } from '../store'
+import { meeting } from '../meet'
 import { ask, Button, complain, Empty, Group, IconButton, Segments, toast } from '../ui'
 
 type Tab = 'Notes' | 'Scheduled' | 'Music memory' | 'Activity' | 'Apps' | 'Chat' | 'Map'
@@ -24,7 +25,7 @@ export function Memory() {
   const wipe = WIPES[tab]
   return <div class="page"><div class="scroll"><div class="sheet">
     <div class="head enter"><div class="grow"><h1>Memory</h1><p>{ABOUT[tab]}</p></div>
-      {(tab === 'Notes' || tab === 'Scheduled') && <Button kind="main" icon="plus" onClick={add}>{tab === 'Notes' ? 'New note' : 'New reminder'}</Button>}</div>
+      {tab === 'Notes' && <Button onClick={() => { meeting.value = true }}>Questions about you</Button>}{(tab === 'Notes' || tab === 'Scheduled') && <Button kind="main" icon="plus" onClick={add}>{tab === 'Notes' ? 'New note' : 'New reminder'}</Button>}</div>
     <div class="row enter" style="--i:1;margin-bottom:22px"><Segments label="Kind of memory" options={TABS.filter(t => t[0] !== 'Chat' || m.pages.Chat?.length)} value={tab} change={t => { open(t); find('') }} /><span class="grow" />{tab !== 'Map' && <input class="field" style="width:190px" placeholder="Search" aria-label="Search memory" value={query} onInput={e => find(e.currentTarget.value)} />}</div>
     {tab === 'Map' ? <Map /> : shown.length ? <div class="list">{shown.map((r, i) => r[3] === 'head' ? <Group key={'h' + i} title={r[0]} /> : <div class="item" key={r[4] ?? i}><div class="grow"><div class="text" style="overflow-wrap:anywhere;white-space:pre-wrap">{r[0]}</div>{r[1] && <div class="sub">{r[1].replace(/ · (note|alarm|chat)$/, '')}</div>}</div>
       {r[3] === 'assign' && <Button kind="plain" onClick={() => assign(r)}>{r[2]}</Button>}

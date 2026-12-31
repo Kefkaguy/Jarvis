@@ -104,7 +104,9 @@ A streamed answer with code and a table, a reminder made from a typed conversati
 | Tasks with several parts, rehearsed | 7 of 7 |
 | 3D models | all 277 downloads load, 67 KB in the middle |
 
-Drawings (free SVG) stay the weakest card: clumsy, and about 25 seconds.
+Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4.1 they are put together from Fluent Emoji: 1.3 to 3.2 seconds.
+
+4.1: live view 13 pictures a second instead of 2, about a third of one processor core. Choice of the card inside a conversation 24 of 24, the owner's earlier phrases 27 of 28.
 
 ## Not tested
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import io
 import json
 import os
+import re
 import struct
 import sys
 import tarfile
@@ -271,14 +272,18 @@ class Cards(unittest.TestCase):
         chart = dict(title="t", kind="bar", labels=["a", "b"], series=[dict(name="s", values=[1])], unit="")
         self.assertFalse(cards.sound("chart", chart))
 
-    def test_a_drawing_can_only_draw(self):
-        bad = ('Sure! <svg viewBox="0 0 9 9" onload="x()"><script>x()</script><rect x="1" y="1" width="9" height="9" fill="url(https://e.example/x)" onclick="x()"/><circle cx="2" cy="2" r="1" fill="url(#g)"/>'
-               '<image href="https://e.example/a.png"/><path d="M0 0L9 9"/><a href="x"><text>hi</text></a><foreignObject/></svg>')
-        svg = cards.clean_svg(bad)
-        for word in ("script", "onclick", "onload", "https", "image", "href", "foreign", "<a"):
-            self.assertNotIn(word, svg)
-        self.assertIn('fill="url(#g)"', svg)
-        self.assertEqual(cards.clean_svg("no picture"), "")
+    def test_pictures_are_put_together(self):
+        import pictures
+        self.assertEqual([pictures.match(w, o) for w, o in (("fox", ""), ("deciduous tree", ""), ("tree", ""), ("car", "automobile"), ("houses", ""), ("xyzzy", "qwfp"))],
+                         ["fox", "deciduous-tree", "deciduous-tree", "automobile", "houses", None])
+        svg, missing, things = pictures.compose(pictures.read("picture\nsky snow\nground snow\nfox / fox, front, large\nevergreen tree / tree, middle, medium\nxyzzy / qwfp, sky, small"))
+        self.assertEqual((missing, len(things)), (["xyzzy"], 2))
+        ids = re.findall(r'\bid="([^"]+)"', svg)
+        self.assertEqual(len(ids), len(set(ids)))       # two pieces must not take each other's colours
+        self.assertTrue(set(re.findall(r"url\(#([^)]+)\)", svg)) <= set(ids))
+        svg, _, _ = pictures.compose(pictures.read("cycle\nsun / sun = Sun & heat\n> warms\ncloud / fog = Cloud\n> rains\nwater wave / droplet = Sea\n> rises"))
+        self.assertIn("Sun &amp; heat", svg)
+        self.assertEqual(svg.count("marker-end"), 3)
 
     def test_a_model_becomes_one_small_file(self):
         flat = struct.pack("<9f", *range(9))
@@ -660,6 +665,56 @@ more = CheckList(["x"])""")
         for part in a2ui.PARTS:
             self.assertIn(f'"{part}(', rules)
         self.assertNotIn("openUrl", rules)
+
+
+class AboutYou(unittest.TestCase):
+    """The first questions become notes and calendar entries, and a second round replaces only its own."""
+
+    def test_from_answers_to_memory(self):
+        from datetime import date
+        import agenda
+        import you
+        folder = Path(tempfile.mkdtemp())
+        notes = [dict(id=1, kind="note", body="They have a boat.")]
+
+        def brain(op, **v):
+            if op == "library":
+                return dict(records=list(notes))
+            if op == "context":
+                return dict(name="", interests=None, apps={"code.exe": "coding"})
+            if op == "save":
+                notes.append(dict(id=len(notes) + 100, kind=v["kind"], body=v["body"]))
+            if op == "forget":
+                notes[:] = [n for n in notes if n["id"] != v["id"]]
+            if op == "profile":
+                brain.profile = v
+        answers = dict(name="Mia", birthday=dict(day=29, month=2), days="university", what="Physics", when=dict(days=[0, 1, 2, 3, 4], start="09:00", end="15:30"), way="30",
+                       wake="07:30", sleep="", meals=3, mealtimes=["08:00", "13:00", "19:00"], food=["Cake"], food_more="pizza, sushi", likes=["Space"], people="Anna, my sister.")
+        with patch.object(you, "FILE", folder / "about.json"), patch.object(agenda, "DB", folder / "calendar.sqlite"):
+            book = agenda.Agenda()
+            you.store(dict(answers=answers, done=False))
+            self.assertFalse(you.apply(brain, book))        # not finished yet
+            you.store(dict(answers=answers, done=True, dropped=["people"]))
+            self.assertTrue(you.apply(brain, book, date(2027, 1, 2)))       # a Saturday
+            self.assertFalse(you.apply(brain, book))        # only once
+            texts = [n["body"] for n in notes]
+            for text in ("They study at university: Physics.", "They are at university Monday to Friday, 09:00 to 15:30.", "They get up around 07:30.", "They eat 3 times a day, around 08:00, 13:00 and 19:00.",
+                         "They like to eat cake, pizza and sushi.", "Their birthday is on 29 February.", "They have a boat."):
+                self.assertIn(text, texts)
+            self.assertFalse([t for t in texts if "Anna" in t])
+            self.assertEqual((brain.profile["name"], brain.profile["interests"], brain.profile["apps"]), ("Mia", "space", {"code.exe": "coding"}))
+            events = {e["title"]: e for e in book.rows("select * from events")}
+            self.assertEqual({k: (e["day"], e["repeat"], e["start"], e["minutes"], e["remind"]) for k, e in events.items()},
+                             {"University": ("2027-01-04", "weekdays", 540, 390, 35), "Birthday": ("2028-02-29", "yearly", None, 60, 0)})
+            you.store(dict(you.load(), answers=dict(name="Mia", days="work", when=dict(days=[1, 5], start="22:00", end="06:00")), applied=False))
+            you.apply(brain, book, date(2027, 1, 2))
+            self.assertEqual([n["body"] for n in notes if n["body"] != "They have a boat."], ["They are at work Tuesday and Saturday, 22:00 to 06:00.", "They work."])
+            self.assertEqual([(e["title"], e["day"], e["minutes"], e["repeat"]) for e in book.rows("select * from events order by day")], [("Work", "2027-01-02", 480, "weekly"), ("Work", "2027-01-05", 480, "weekly")])
+
+    def test_nonsense_is_left_out(self):
+        import you
+        self.assertEqual(you.about(dict(birthday=dict(day=31, month=2), days="work", when=dict(days=[], start="25:00", end="x"), meals="", wake="7", likes=["", " "], style="rude")), [dict(id="days", text="They work.", event=None)])
+        self.assertEqual(you.second_person("They work for themselves. People that matter to them: Anna."), "You work for yourself. People that matter to you: Anna.")
 
 
 if __name__ == "__main__":

@@ -76,7 +76,7 @@ The model reads mails without any tool in hand: it answers or writes a draft. Re
 
 ## Cards and tools
 
-`chats.route` also decides `show`: whether a card belongs to the answer. `cards.py` fills a fixed form for sliders, charts, questions and drawings (cleaned SVG). `models3d.py` finds one of 311 models by its name, fetches it, shrinks it to one small texture and deletes it after an hour.
+`chats.route` also decides `show`: whether a card belongs to the answer. `cards.py` fills a fixed form for sliders, charts, and questions. `pictures.py` makes drawings and schemes: the model names Unicode emojis and says sky, far, middle or front, code composes them from `pictures.zip`. `models3d.py` finds one of 311 models by its name, fetches it, shrinks it to one small texture and deletes it after an hour.
 
 For everything else (`tool`) the model writes A2UI Express, the short form of Google's A2UI 1.0. `a2ui.py` is the catalogue, the grammar the engine is held to, the reader and the checks. It makes an A2UI `createSurface` message that `ui/src/a2ui.tsx` draws. A2UI's basic catalogue has no sums and expects a server behind every press, so Jarvis has his own (`jarvis:tools/1`) with sums, values that change at once, and finished parts (quiz, flash cards, lists, timer, 3D model). A mistake is told to the model once, then it tries again. Nothing in a tool can run code, load a picture or open an address. What was ticked is kept with the message (`Chats.keep_tool`).
 
@@ -87,3 +87,7 @@ For everything else (`tool`) the model writes A2UI Express, the short form of Go
 ## Watching him work
 
 `live.py` films the window he works in while a task runs, twice a second and only when something changed, and sends it to Jarvis' own page with his mouse and steps. Private windows are not shown and no picture is kept. Before a task ends, `agent.left` compares what was asked with what was done.
+
+## The first questions
+
+`ui/src/meet.tsx` asks, `you.py` turns the answers into sentences, interests and calendar entries. In the setup they are only kept in `about-you.json`, because nothing is installed yet. Jarvis applies them when he starts (`you.apply`). A second round removes what the first one made and nothing else. Who had Jarvis before is asked once.

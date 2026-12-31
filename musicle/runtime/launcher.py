@@ -21,6 +21,7 @@ from native_style import STYLE
 from rpc import Problem, method
 from updates import Updates
 from view import View
+from you import Meeting
 
 ICON = Path(__file__).resolve().parents[1] / "Musicle.ico"
 NAME = "KefCore.Jarvis.Launcher"
@@ -54,7 +55,7 @@ def leave_first(timeout=25):
     raise Problem("Jarvis is still open.", "Right-click his icon in the tray and choose Quit, then try again.")
 
 
-class Calls(Files):
+class Calls(Files, Meeting):
     @method
     def launch(self):
         if not ready():

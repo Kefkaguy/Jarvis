@@ -17,13 +17,19 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json")
 NOTES = [
+    dict(version="4.1.0", title="He gets to know you", items=[
+        "Sixteen questions before he moves in, with 3D models that follow your answers. School or work times go into the calendar",
+        "Pictures in two seconds instead of thirty, put together from pieces that people drew, also as schemes with arrows",
+        "The live view of his work runs smoothly",
+        "He knows his 3D collection, shows it when you ask, and a table can be furniture",
+        "The listening, voice and pointing models are standard now. The model he thinks with follows your graphics card"]),
     dict(version="4.0.0", title="Things to use, half the memory", items=[
         "He builds small working tools in the conversation: calculators, quizzes, flash cards, timers, lists to tick, charts and tables",
         "311 things in 3D to turn around, fetched when you look at them and deleted an hour later",

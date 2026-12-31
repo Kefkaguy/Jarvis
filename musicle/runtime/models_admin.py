@@ -74,11 +74,12 @@ class Models:
         known, rows = components.notes(), []
         jobs = {j["id"]: j for j in self.manager.snapshot()["jobs"]}
         primary = localai.current()["path"]
+        card = max([c["vram"] for c in self.hardware["graphics"]], default=0) if self.hardware else None
         for p in self.parts().values():
             there = components.installed(p, known)
             job = jobs.get(p.id)
             rows.append(dict(id=p.id, name=p.name, category=p.category, purpose=p.purpose, version=p.version, size=p.size, space=p.space,
-                             required=p.required, licence=p.licence, needs=p.needs, personal=p.personal, installed=there,
+                             required=p.required, fits=card is None or card >= p.room * .93e9, licence=p.licence, needs=p.needs, personal=p.personal, installed=there,
                              fresh=known.get(p.id, {}).get("fresh"), state=job["state"] if job and job["state"] != "installed" else "installed" if there else "pending",
                              place=str(p.files[0].dest.parent) if p.files and p.files[0].keep else str(p.marks[0].parent) if p.marks else "",
                              active=any(str(f.dest) == primary for f in p.files), removable=not p.required or p.id == "primary"))

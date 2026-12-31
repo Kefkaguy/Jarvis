@@ -21,6 +21,7 @@ SHIPPED = Path(__file__).resolve().parent / "model_list.json"
 FACTS = HOME / "model-facts.json"
 SPEEDS = HOME / "model-speeds.json"
 GIB = 2 ** 30
+HEARING = 3.0 * 1e9        # and what the good listening model takes, which works beside the one that thinks
 WINDOWS = 2.0 * 1e9        # video memory the desktop keeps, as conversation.layers_that_fit allows for
 _facts = threading.Lock()
 LADDER = ("Q4_K_M", "Q3_K_M", "IQ3_M", "Q2_K")
@@ -97,7 +98,7 @@ def remember_speed(path, rate, size, params="", on_card=True, prompt=None):
 def fit(size, eyes, room):
     """card, split or no. The same sum localai uses, with the part that sees added."""
     need = size * 1.08 + 900 * 2 ** 20 + eyes * 1.1
-    card = max(0, room["vram"] - WINDOWS)
+    card = max(0, room["vram"] - WINDOWS - (HEARING if room["vram"] > 11e9 else 0))
     if need <= card:
         return "card", need, 1 - need / card
     if need <= card + max(0, room["ram"] * .6 - 3 * GIB):

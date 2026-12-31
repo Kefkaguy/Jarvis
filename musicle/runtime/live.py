@@ -10,7 +10,7 @@ import screen
 import sight
 
 WIDE = 760
-PAUSE = .45         # seconds between two pictures
+FAST, SLOW = 1 / 15, .22     # seconds between two pictures while something moves, and while nothing does
 
 
 def small(image):
@@ -36,28 +36,37 @@ class Live:
         threading.Thread(target=self.film, args=(self.job,), daemon=True).start()
 
     def film(self, job):
-        """Pictures as long as the task runs, but only when something moved."""
-        last = None
-        while not job["stop"].wait(PAUSE):
-            if not self.seen():
-                continue
+        """Pictures as long as the task runs: fast while something moves, seldom while nothing does."""
+        camera, last, still, looked, shown = None, None, 0, 0., None
+        tell = lambda **what: self.emit("live", dict(chat=job["chat"], kind="view", **what))
+        while not job["stop"].is_set():
+            began = time.perf_counter()
+            pause = SLOW
             try:
-                handle, name = screen.front()
-                if not handle:
-                    continue
-                if sight.private(handle, name):
-                    if last != "private":
-                        last = "private"
-                        self.emit("live", dict(chat=job["chat"], kind="view", program=name, image="", private=True))
-                    continue
-                image = sight.picture(handle)
-                now = screen.fingerprint(image)
-                if last not in (None, "private") and screen.same(now, last):
-                    continue
-                last = now
-                self.emit("live", dict(chat=job["chat"], kind="view", program=name, title=sight.title(handle)[:90], image=small(image), private=False))
-            except Exception:       # a window that closes meanwhile
-                time.sleep(.3)
+                if self.seen():
+                    if time.monotonic() - looked > .3:      # which window is in front by now, and may it be shown
+                        looked = time.monotonic()
+                        handle, name = screen.front()
+                        if camera and (camera.handle != handle or sight.private(handle, name)):
+                            camera, last = camera.close(), None
+                        if handle and sight.private(handle, name):
+                            if shown != "private":
+                                shown = "private"
+                                tell(program=name, image="", private=True)
+                        elif handle and not camera:
+                            camera, still, shown = sight.Camera(handle, WIDE), 0, name
+                    if camera:
+                        data, image = camera.shoot()
+                        still = still + 1 if data == last else 0
+                        if not still:
+                            tell(program=shown, title=sight.title(camera.handle)[:90], image=small(image), private=False)
+                        last = data
+                        pause = FAST if still < 12 else SLOW
+            except Exception:       # a window that closes or changes its size meanwhile
+                camera, last, looked = camera and camera.close(), None, 0.
+            job["stop"].wait(max(.004, pause - (time.perf_counter() - began)))
+        if camera:
+            camera.close()
 
     def step(self, text):
         if self.job:

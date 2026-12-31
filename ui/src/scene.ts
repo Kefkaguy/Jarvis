@@ -68,8 +68,8 @@ export async function mount(canvas: HTMLCanvasElement, data: any, calm: boolean)
   else thing = data.molecule ? molecule(data.molecule) : made(data.made)
   const box = new THREE.Box3().setFromObject(thing), size = box.getSize(new V()), mid = box.getCenter(new V()), scale = 2 / Math.max(size.x, size.y, size.z, 1e-6), hold = new THREE.Group()
   thing.position.sub(mid); hold.add(thing); hold.scale.setScalar(scale); scene.add(hold)
-  const controls = new OrbitControls(camera, canvas); controls.enableDamping = true; controls.enablePan = false; controls.autoRotate = !calm; controls.autoRotateSpeed = 1.1; controls.minDistance = 1.6; controls.maxDistance = 9
-  const far = size.length() * scale / 2 / Math.tan(18 * Math.PI / 180) * .82; camera.position.set(far * .62, far * .36, far * .72); controls.addEventListener('start', () => { controls.autoRotate = false })
+  const controls = new OrbitControls(camera, canvas); controls.enableDamping = true; controls.enablePan = false; controls.autoRotate = !calm; controls.autoRotateSpeed = 1.1; controls.minDistance = 1.6; controls.maxDistance = 24
+  const far = size.length() * scale / 2 / Math.tan(18 * Math.PI / 180) * .82 * (data.back ?? 1) / Math.min(1, canvas.clientWidth / (canvas.clientHeight || 1) || 1); camera.position.set(far * .62, far * .36, far * .72); controls.addEventListener('start', () => { controls.autoRotate = false })
   let alive = true, last = performance.now(), seen = true, time = 0
   const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix() } }, watch = new ResizeObserver(fit), eye = new IntersectionObserver(e => { seen = e[0].isIntersecting }); watch.observe(canvas); eye.observe(canvas); fit()
   const frame = (now: number) => {

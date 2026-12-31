@@ -18,6 +18,8 @@ import shell
 import sound
 from assets import PACKAGED
 from files import Files, spawn
+from you import Meeting
+import you
 from rpc import Problem, method
 
 FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True,
@@ -27,7 +29,7 @@ LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
 
-class Desk(Files):
+class Desk(Files, Meeting):
     def __init__(self, app):
         super().__init__(app)
         self.a = app
@@ -230,17 +232,9 @@ class Desk(Files):
 
     # --- 3D models
 
-    @method(window=True)
-    def scene(self):
-        """The viewer is large, so the page gets it with the first model."""
-        if not getattr(self, "viewer", False):
-            self.a.view.page().runJavaScript((Path(__file__).parent / "ui/scene.js").read_text(encoding="utf8"))
-            self.viewer = True
-        return True
-
-    @method
-    def model3d(self, id):
-        return models3d.load(id)
+    def met(self):
+        you.apply(self.a.brain.call, self.a.agenda)
+        self.refreshed()
 
     @method
     def models3d(self):

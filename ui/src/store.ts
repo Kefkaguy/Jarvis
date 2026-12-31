@@ -15,7 +15,7 @@ export interface Memory { graph: Record<string, string[]>; pages: Record<string,
 export interface Prefs { [key: string]: any }
 export interface Job { id: string; state: string; done: number; size: number; speed: number; left: number | null; checked: number; steps: [number, number] | null; error: string; hint: string; detail: string }
 export interface Install { jobs: Job[]; size: number; done: number; speed: number; finished: number; count: number; left: number | null; progress: number; busy: boolean; failed: string[]; paused: boolean }
-export interface Part { id: string; name: string; category: string; purpose: string; version: string; size: number; space: number; required: boolean; licence: string; needs: string; personal: boolean; installed: boolean; fresh?: boolean; state: string; place: string; active: boolean; removable: boolean }
+export interface Part { id: string; name: string; category: string; purpose: string; version: string; size: number; space: number; required: boolean; fits: boolean; licence: string; needs: string; personal: boolean; installed: boolean; fresh?: boolean; state: string; place: string; active: boolean; removable: boolean }
 export interface Overview { parts: Part[]; categories: string[]; unfinished: string[]; options: any; install: Install; complete: boolean }
 export interface ChatHead { id: string; title: string; used: number; last: string }
 export interface Message { id: string; role: 'user' | 'assistant'; body: string; files: { name: string; kind: string; size?: number }[]; facts: any; at: number }

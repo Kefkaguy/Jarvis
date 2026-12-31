@@ -13,7 +13,6 @@ import struct
 import threading
 import time
 import requests
-import conversation
 from assets import HOME
 from rpc import Problem
 
@@ -42,6 +41,7 @@ similar when it is only close, such as a car for a certain brand of car, none wh
 
 
 def find(request):
+    import conversation      # the launcher shows models too, before there is anything to think with
     names = [m["name"] for m in catalogue().values()]
     out = json.loads(conversation.turn(CHOOSE, dict(list=names, request=request[:400]), dict(
         type="object", additionalProperties=False, required=["wanted", "molecule", "choice", "fit"], properties=dict(

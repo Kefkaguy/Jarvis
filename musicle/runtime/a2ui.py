@@ -69,6 +69,7 @@ curve = Plot("$/amount * (1 + $/rate / 100) ^ x", 0, 20, "Years without paying")
 </a2ui>
 
 Whatever the person may want to change, such as income or prices, gets a Slider or TextField, results get a Number.
+Never invent people, names, scores or other data to fill a table. When the request gives none, leave cells to be typed with TextField.
 Keep it to what the request needs, usually five to fifteen parts, no heading that repeats the request and nothing that is not used. For two units or two cases
 use one ChoicePicker and if(), not two sets of values. Pie charts have one row: [{name: "", values: [$/a, $/b]}]. Every value that is read must be set or
 belong to a control. Facts must be right. Labels and all words in the language of the request. Answer with the <a2ui> block only."""

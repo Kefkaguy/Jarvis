@@ -91,6 +91,7 @@ Source: "{#SourceApp}fonts\MartianMono.woff2"; DestDir: "{app}\musicle\fonts"; F
 Source: "{#Runtime}*.py"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
 Source: "{#Runtime}model_list.json"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
 Source: "{#Runtime}models3d.json"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
+Source: "{#Runtime}pictures.zip"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
 Source: "{#Runtime}ui\*.js"; DestDir: "{app}\musicle\runtime\ui"; Flags: ignoreversion
 Source: "requirements.txt"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
 Source: "package*.json"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion

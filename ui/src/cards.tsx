@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call } from './bridge'
 import { Surface } from './a2ui'
 import { compile, nice } from './maths'
-import { act, go, live, quiet, tell } from './store'
+import { Stage } from './stage'
+import { act, go, live, tell } from './store'
 import { Agenda } from './pages/calendar'
 import { Button, complain, Icon, IconButton, Over, Range } from './ui'
 
 const ROW = ['#58c0ff', '#ffb067', '#7fcf8a', '#a48bff']
-const Frame = ({ title, children, tools, wide }: any) => <section class={'card ' + (wide ? 'wide' : '') + (title || tools ? '' : ' bare')}><header><h3 class="grow cut">{title}</h3>{tools}</header>{children}</section>
+export const Frame = ({ title, children, tools, wide }: any) => <section class={'card ' + (wide ? 'wide' : '') + (title || tools ? '' : ' bare')}><header><h3 class="grow cut">{title}</h3>{tools}</header>{children}</section>
 
 function Sliders({ c }: { c: any }) {
   const [v, set] = useState<Record<string, number>>(() => Object.fromEntries(c.variables.map((x: any) => [x.name, x.value])))
@@ -59,17 +60,6 @@ function Tune({ c }: { c: any }) {
 
 // --- 3D
 
-let engine: Promise<void> | null = null
-const viewer = () => engine ??= call('app.scene').then(() => { if (!(window as any).__scene) throw { message: 'The 3D viewer did not start.' } }).catch(p => { engine = null; throw p })
-function Stage({ id, class: more = '' }: { id: string; class?: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null), [state, set] = useState('Fetching the model')
-  useEffect(() => {
-    let stop: any = null, gone = false; set('Fetching the model')
-    Promise.all([call('app.model3d', { id }), viewer()]).then(([data]) => gone ? null : (window as any).__scene(canvas.current, data, quiet.value)).then(s => { if (gone) s?.(); else { stop = s; set('') } }).catch(p => !gone && set(p?.message ?? 'This model could not be shown.'))
-    return () => { gone = true; stop?.() }
-  }, [id])
-  return <div class={'stage3d ' + more}><canvas ref={canvas} key={id} aria-label="3D model, drag to turn" />{state && <span class="row dim">{state.startsWith('Fetching') && <i class="spin" />}{state}</span>}</div>
-}
 function Shelf({ close, pick }: { close: () => void; pick: (m: any) => void }) {
   const [all, load] = useState<any[]>([]), [q, find] = useState('')
   useEffect(() => { call('app.models3d').then(load).catch(complain) }, [])
@@ -84,6 +74,18 @@ function Model({ c }: { c: any }) {
     {!large && <Stage id={m.id} />}<small class="credit">{credit}</small>
     {shelf && <Shelf close={() => open(false)} pick={x => { open(false); call('app.card3d', { id: x.id }).then(swap).catch(complain) }} />}{large && <Over close={() => grow(false)} label={m.name} class="huge"><div class="row"><h2 class="grow" style="margin:0;text-transform:capitalize">{m.name}</h2><IconButton icon="x" label="Close" onClick={() => grow(false)} /></div><Stage id={m.id} class="big" /></Over>}</Frame>
 }
+/** Shown as a picture file, so nothing inside it could run even if it tried. */
+function Picture({ c }: { c: any }) {
+  const src = useMemo(() => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.svg ?? ''), [c.svg])
+  return <section class="card bare"><img class="scene" src={src} alt="" draggable={false} /></section>
+}
+function Collection({ c }: { c: any }) {
+  const [all, load] = useState<any[]>([]), [q, find] = useState(''), [one, pick] = useState<any>(null)
+  useEffect(() => { call('app.models3d').then(load).catch(complain) }, [])
+  const shown = all.filter(m => m.name.includes(q.toLowerCase().trim()))
+  return <Frame title="3D collection" tools={<small class="dim">{c.count} things</small>}>{one && <div style="margin-bottom:14px"><Stage key={one.id} id={one.id} /><small class="credit">{one.name}, {one.by === 'Jarvis' ? 'built by Jarvis' : one.by}</small></div>}
+    <input class="field" placeholder="Search" aria-label="Search 3D models" value={q} onInput={e => find(e.currentTarget.value)} /><div class="chips shelfin">{shown.map(m => <button type="button" key={m.id} aria-pressed={one?.id === m.id} onClick={() => call('app.card3d', { id: m.id }).then(pick).catch(complain)}>{m.name}</button>)}</div></Frame>
+}
 function Days({ c }: { c: any }) {
   return <Frame title={c.title || 'Calendar'} tools={<IconButton icon="out" label="Open the calendar" onClick={() => go('calendar')} />}><Agenda first={c.first} last={c.last} />{!!c.say?.length && <div class="chips">{c.say.map((s: string) => <button type="button" key={s} onClick={() => tell(s)}>{s}</button>)}</div>}</Frame>
 }
@@ -96,6 +98,8 @@ export function Card({ c, used }: { c: any; used?: boolean }) {
   if (c.type === 'music') return <Tune c={c} />
   if (c.type === 'model_3d') return <Model c={c} />
   if (c.type === 'calendar') return <Days c={c} />
+  if (c.type === 'picture') return <Picture c={c} />
+  if (c.type === 'collection_3d') return <Collection c={c} />
   if (c.type === 'tool') return <section class="card"><Surface message={c.a2ui} id={c.id} draw={DRAW} /></section>
   return null
 }

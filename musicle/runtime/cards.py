@@ -1,4 +1,4 @@
-"""Interactive cards in a conversation: sliders with a formula, charts, drawings, questions with buttons, 3D models.
+"""Interactive cards in a conversation: sliders with a formula, charts, pictures, questions with buttons, 3D models.
 
 Following the published guidelines of the large assistants: one card for one purpose, shown where words alone are weaker, never more than
 needed, and the answer still makes sense without it. The model only fills in data. Everything that moves is drawn by Jarvis' own code,
@@ -8,7 +8,7 @@ import json
 import re
 import conversation
 
-KINDS = ["none", "sliders", "chart", "drawing", "model_3d", "questions", "tool"]
+KINDS = ["collection_3d", "tool", "sliders", "chart", "drawing", "model_3d", "questions", "none"]
 TEXT = lambda n, least=0: dict(type="string", maxLength=n, minLength=least)
 NUM = dict(type="number")
 
@@ -21,16 +21,19 @@ def many(item, least, most):
     return dict(type="array", minItems=least, maxItems=most, items=item)
 
 
-WHEN = """show: whether an interactive card belongs to the answer.
+WHEN = """show: which interactive card belongs to the answer. Decide it from request, whatever about and kind are.
+  collection_3d: request asks which 3D models or things Jarvis has, has available or can show, or what other ones. The card is the whole list, so it is never none.
+  The conversation decides what a word means. Right after a 3D model, “show me a table” or “now a chair” means the thing itself in 3D, not data.
   tool: they want something to use or play with here: a calculator, converter, quiz, flash cards, a timer to look at, a list or table to tick off, dice, a counter, a
   dashboard. Always this when they ask for two or more things in one, such as a 3D model and a quiz. A reminder or alarm for later is no tool.
   Planning their day, their own calendar, plans, to-do list, notes, mail and music are never a tool, because Jarvis keeps the real ones: then none, and kind is deed.
-  sliders: how a formula, a cost or a quantity changes when something is altered: science, maths, loans, savings, speed. Only when there is a quantity to
+  A table or list with data is only one when they say what it is about. Never for a bare “show me a table”.
+  sliders: how something grows, falls or changes with a quantity, such as compound interest, a loan, a braking distance: science, maths, loans, savings, speed. Only when there is a quantity to
   play with, never for one sum with fixed numbers or for instructions.
-  chart: several numbers that are known and compared, or a development over time. drawing: a simple picture or scheme explains it better, or they
-  ask to draw something flat. model_3d: they want to see one thing, an animal, a building, a planet, a body or a molecule in 3D and nothing else, or ask what it
-  looks like in space. questions: they want help choosing, planning or finding out what suits them, and you must first know two to four things.
-  none for everything else, and always for small talk and for a question with one short answer."""
+  chart: several numbers that are known and compared, or a development over time. drawing: they ask to draw or paint something, or a scheme
+  with pictures and arrows explains it better, such as how rain is made. model_3d: they want to see one thing, an animal, furniture, a building, a planet, a body or a molecule in 3D and
+  nothing else, or ask what it looks like in space. questions: “help me choose”, “which one suits me” and the like, where you must first know two to four things about them. Always before any search.
+  none for everything else, and always for small talk and for a question with one short answer that is no list."""
 
 ASKS = dict(
     sliders="""Make a small interactive model for the question. variables: one to four things the person can move, with sensible limits and start value. name is one
@@ -75,74 +78,17 @@ def sound(kind, card):
     return True
 
 
-DRAW = """You are an illustrator who draws in SVG. Draw what is asked as one complete <svg viewBox="0 0 400 260"> picture on a dark ground (#0a0c0f).
-Decide first where each thing stands. Build it from filled shapes with believable proportions, back to front: ground and sky, large bodies, then details. Parts touch
-as they do in reality and nothing floats. Use path for organic forms, gradients for depth, and a restrained palette: #58c0ff #eceef0 #a8aeb6 #ffb067 #ff7d6b #7fcf8a
-#a48bff and darker shades of them. For a scheme that explains something use clear parts, arrows and short labels, font-size 11, fill #eceef0, that do not overlap.
-A picture has no words in it, only a scheme has labels. Twelve to twenty-two elements. No scripts, no links, no images, no comments. Answer with the SVG only."""
-TAGS = {"svg", "g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "defs", "linearGradient", "radialGradient", "stop", "clipPath"}
-MARKS = set("""x y x1 y1 x2 y2 cx cy r rx ry fx fy width height d points fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-opacity fill-opacity
- fill-rule opacity transform font-size font-weight font-family text-anchor dominant-baseline letter-spacing dx dy offset stop-color stop-opacity gradientUnits gradientTransform
- id clip-path viewBox""".split())
-
-
-def finished(text):
-    """A drawing that was cut at the length limit keeps every shape that was complete."""
-    text = text[:text.rfind(">") + 1]
-    open_tags = []
-    for close, name, alone in re.findall(r"<(/?)([a-zA-Z]+)(?:[^<>]*?)(/?)>", text):
-        if close:
-            while open_tags and open_tags.pop() != name:
-                pass
-        elif not alone:
-            open_tags.append(name)
-    return text + "".join(f"</{name}>" for name in reversed(open_tags))
-
-
-def clean_svg(text):
-    """Only shapes, colours and words survive. Nothing that runs, loads or links."""
-    from xml.etree import ElementTree
-    found = re.search(r"<svg.*</svg>", text, re.S) or re.search(r"<svg.*", finished(text), re.S)
-    if not found:
-        return ""
-    raw = re.sub(r"<!--.*?-->|<!DOCTYPE.*?>|<\?.*?\?>", "", found[0], flags=re.S)
-    raw = re.sub(r'\sxmlns(:\w+)?="[^"]*"', "", raw)
-    raw = re.sub(r"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;)", "&amp;", raw)
-    try:
-        root = ElementTree.fromstring(raw)
-    except ElementTree.ParseError:
-        return ""
-
-    def keep(e):
-        for child in list(e):
-            if child.tag not in TAGS:
-                e.remove(child)
-            else:
-                keep(child)
-        for name, value in list(e.attrib.items()):
-            if name not in MARKS or re.search(r"url\((?!#[\w-]+\))|javascript|&|<", value, re.I) or len(value) > 6000:
-                del e.attrib[name]
-    if root.tag != "svg":
-        return ""
-    keep(root)
-    root.attrib = dict(viewBox="0 0 400 260")
-    shapes = sum(1 for e in root.iter() if e.tag not in ("svg", "g", "defs", "stop", "linearGradient", "radialGradient"))
-    return ElementTree.tostring(root, encoding="unicode") if shapes >= 3 else ""
-
-
-def draw(question):
-    text = conversation.write(DRAW, "Draw: " + question[:600], max_tokens=1700, temperature=.35)
-    svg = clean_svg(text)
-    return dict(type="drawing", title="", svg=svg) if svg else None
-
-
 def make(kind, question, answer="", facts=""):
     """The data of one card, or None when nothing useful came out."""
     if kind == "model_3d":
         import models3d
         return models3d.find(question)
     if kind == "drawing":
-        return draw(question)
+        import pictures
+        return pictures.draw(question)
+    if kind == "collection_3d":
+        import models3d
+        return dict(type="collection_3d", title="3D collection", count=len(models3d.catalogue()))
     if kind == "tool":
         import a2ui
         return a2ui.make(question, facts)

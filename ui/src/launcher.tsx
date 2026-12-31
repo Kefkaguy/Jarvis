@@ -7,13 +7,14 @@ import { Core, Phase } from './core'
 import css from './style.css'
 import { gib, plural, size, span, when } from './format'
 import { install, loadParts, overview, Part } from './store'
+import { Meet } from './meet'
 import { PartRow } from './pages/models'
 import { ask, Button, complain, Dialogs, Group, Icon, Line, Segments, toast, Toasts, Trouble } from './ui'
 import { WindowBar } from './window'
 
-const STEPS = ['Awakening', 'This PC', 'Intelligence', 'Components', 'Installation', 'Diagnostics', 'Ready']
+const STEPS = ['Awakening', 'You', 'This PC', 'Intelligence', 'Components', 'Installation', 'Diagnostics', 'Ready']
 const step = signal(0), manage = signal(false), pc = signal<any>(null), profile = signal('balanced'), advice = signal<Record<string, any>>({}), own = signal<any>(null)
-const skip = signal<string[]>([]), plan = signal<any>(null), phase = signal<Phase>('loading'), checks = signal<Record<string, any>>({}), trouble = signal<Problem | null>(null), leaving = signal(false)
+const skip = signal<string[] | null>(null), plan = signal<any>(null), phase = signal<Phase>('loading'), checks = signal<Record<string, any>>({}), trouble = signal<Problem | null>(null), leaving = signal(false)
 on('diagnose', r => { checks.value = { ...checks.value, [r.id]: r } })
 
 async function advise(p: string) {
@@ -25,16 +26,18 @@ async function detect() {
   phase.value = trouble.value ? 'error' : 'idle'
   advise('balanced').then(() => Promise.all([advise('performance'), advise('maximum')]))
 }
+/** The standard parts are all switched on. Only what this graphics card has no room for starts switched off. */
+const unwanted = () => skip.value ?? (overview.value?.parts ?? []).filter(p => !p.required && !p.installed && !p.fits).map(p => p.id)
 function prepare() {
   plan.value = null; trouble.value = null
   const o = own.value
-  call('models.plan', { profile: profile.value, skip: skip.value, ...(o ? { repo: o.repo, quant: o.quant } : {}) }).then(p => { plan.value = p }).catch(p => { trouble.value = p })
+  call('models.plan', { profile: profile.value, skip: unwanted(), ...(o ? { repo: o.repo, quant: o.quant } : {}) }).then(p => { plan.value = p }).catch(p => { trouble.value = p })
 }
 async function begin() {
   try {
     await call('models.choose', { profile: profile.value, finished: false })
     await call('models.install', { parts: plan.value.parts })
-    step.value = 4; loadParts()
+    step.value = 5; loadParts()
   } catch (p) { trouble.value = p as Problem }
 }
 async function examine() {
@@ -73,14 +76,14 @@ function Profiles() {
 }
 function Choose() {
   const o = overview.value, p = plan.value
-  useEffect(() => { loadParts(); prepare() }, [])
+  useEffect(() => { loadParts().then(prepare) }, [])
   if (trouble.value) return <Trouble problem={trouble.value} retry={prepare} />
   if (!o || !p) return <div class="row soft"><i class="spin" />Comparing with what is already here</div>
   const optional = o.parts.filter(x => !x.required && x.category !== 'Added models'), needed = o.parts.filter(x => x.required && x.id !== 'primary')
   return <><div class="facts" style="margin:0 0 24px"><div><b>{size(p.download)}</b><span>To download</span></div><div><b>{size(p.disk.free)}</b><span>Free on {p.disk.drive}</span></div><div><b>{p.parts.length - p.missing.length} of {p.parts.length}</b><span>Already here</span></div></div>
     <div class="list"><div class="item" style="min-height:48px"><div class="grow">{p.model ? p.model.repo.split('/')[1].replace(/-GGUF$/i, '') : 'Qwen3.5 9B'}<div class="sub">Primary intelligence, {p.model?.quant ?? 'Q4_K_M'}</div></div><Icon name="check" /></div>
       <div class="item" style="min-height:48px"><div class="grow">{plural(needed.length, 'core component')}<div class="sub">{needed.map(x => x.name).join(', ')}</div></div></div>
-      {optional.map(x => <div class="item" style="min-height:48px" key={x.id}><div class="grow">{x.name}<div class="sub">{x.purpose}{x.personal ? '. For personal use only' : ''}</div></div><span class="mono dim">{x.installed ? 'Here' : size(x.size)}</span><button type="button" role="switch" class="switch" aria-label={x.name} aria-checked={!skip.value.includes(x.id)} disabled={x.installed} onClick={() => { skip.value = skip.value.includes(x.id) ? skip.value.filter(i => i !== x.id) : [...skip.value, x.id]; prepare() }} /></div>)}</div>
+      {optional.map(x => <div class="item" style="min-height:48px" key={x.id}><div class="grow">{x.name}<div class="sub">{x.purpose}{x.personal ? '. For personal use only' : ''}{!x.fits && !x.installed ? '. Needs a graphics card with more memory' : ''}</div></div><span class="mono dim">{x.installed ? 'Here' : size(x.size)}</span><button type="button" role="switch" class="switch" aria-label={x.name} aria-checked={!unwanted().includes(x.id)} disabled={x.installed} onClick={() => { const off = unwanted(); skip.value = off.includes(x.id) ? off.filter(i => i !== x.id) : [...off, x.id]; prepare() }} /></div>)}</div>
     <div class="row" style="margin-top:14px"><span class="soft">Downloads at the same time</span><Segments label="Downloads" options={[['1', '1'], ['2', '2'], ['4', '4']]} value={String(o.options.parallel) as any} change={v => call('models.choose', { parallel: +v }).then(loadParts).catch(complain)} /></div></>
 }
 function Installing() {
@@ -99,23 +102,24 @@ function First() {
   const i = install.value, s = step.value, blocked = pc.value?.checks.some((c: any) => c.state === 'fail')
   useEffect(() => {
     if (s === 0) { const t = setTimeout(() => { step.value = 1; detect() }, 2600); return () => clearTimeout(t) }
-    if (s === 5) examine().then(good => { if (good) setTimeout(() => { step.value = 6 }, 900) })
+    if (s === 6) examine().then(good => { if (good) setTimeout(() => { step.value = 7 }, 900) })
   }, [s])
-  useEffect(() => { if (s === 4 && i && i.count && !i.busy && !i.failed.length && !i.paused && i.finished === i.count) { const t = setTimeout(() => { step.value = 5 }, 700); return () => clearTimeout(t) } }, [i, s])
-  useEffect(() => { if (s === 4 && plan.value && !plan.value.missing.length && !(i?.count)) step.value = 5 }, [s])
-  const head = [['', ''], ['Let me see where I will live.', 'Measured on this PC just now. Nothing leaves it.'], ['How shall I think?', 'I compared the current models with this PC. You can change your mind later.'], ['What I need', 'Everything runs here, on your own hardware.'], i?.failed.length ? ['Something went wrong', 'Finished parts are safe. Retry the ones that failed.'] : i?.paused ? ['Paused', 'Continue whenever you like, nothing is lost.'] : ['Building me', 'You can keep using the PC. If you close this window, it continues where it stopped.'], phase.value === 'error' ? ['Not quite there', 'One part does not work yet.'] : ['A last look', 'Every part has to prove that it works.'], ['All systems ready.', 'It is a pleasure to meet you.']][s]
+  useEffect(() => { if (s === 5 && i && i.count && !i.busy && !i.failed.length && !i.paused && i.finished === i.count) { const t = setTimeout(() => { step.value = 6 }, 700); return () => clearTimeout(t) } }, [i, s])
+  useEffect(() => { if (s === 5 && plan.value && !plan.value.missing.length && !(i?.count)) step.value = 6 }, [s])
+  const head = [['', ''], ['', ''], ['Let me see where I will live.', 'Measured on this PC just now. Nothing leaves it.'], ['How shall I think?', 'I compared the current models with this PC. You can change your mind later.'], ['What I need', 'Everything runs here, on your own hardware.'], i?.failed.length ? ['Something went wrong', 'Finished parts are safe. Retry the ones that failed.'] : i?.paused ? ['Paused', 'Continue whenever you like, nothing is lost.'] : ['Building me', 'You can keep using the PC. If you close this window, it continues where it stopped.'], phase.value === 'error' ? ['Not quite there', 'One part does not work yet.'] : ['A last look', 'Every part has to prove that it works.'], ['All systems ready.', 'It is a pleasure to meet you.']][s]
   if (s === 0) return <div style="position:absolute;inset:0;display:grid;place-items:end center;padding-bottom:17vh"><div style="text-align:center"><h1 class="enter" style="--i:14;font-size:40px">Hello. I am Jarvis.</h1><p class="enter" style="--i:26;margin-top:10px">Give me a moment to look around.</p></div></div>
+  if (s === 1) return <Meet first onDone={() => { step.value = 2 }} />
   return <div class="stage"><div class="left"><div class="trail">{STEPS.slice(1).map((t, k) => <div key={t} class={k + 1 < s ? 'past' : k + 1 === s ? 'now' : ''}><i />{t}</div>)}</div></div>
-    <div class="right" key={s}><h1 class="enter">{head[0]}</h1><p class="enter" style="--i:1">{head[1]}</p><div class="body enter" style="--i:2">{s === 1 ? <Machine /> : s === 2 ? <Profiles /> : s === 3 ? <Choose /> : s === 4 ? <Installing /> : s === 5 ? <Checks /> : null}</div>
+    <div class="right" key={s}><h1 class="enter">{head[0]}</h1><p class="enter" style="--i:1">{head[1]}</p><div class="body enter" style="--i:2">{s === 2 ? <Machine /> : s === 3 ? <Profiles /> : s === 4 ? <Choose /> : s === 5 ? <Installing /> : s === 6 ? <Checks /> : null}</div>
       <div class="acts enter" style="--i:3">
-        {(s === 2 || s === 3) && <Button kind="plain" big onClick={() => { trouble.value = null; step.value = s - 1 }}>Back</Button>}
-        {s === 1 && <Button kind="main" big disabled={!pc.value || blocked} onClick={() => { step.value = 2 }}>Continue</Button>}{s === 1 && blocked && <Button kind="plain" onClick={detect}>Check again</Button>}
-        {s === 2 && <Button kind="main" big disabled={!own.value && !advice.value[profile.value]?.pick} onClick={() => { step.value = 3 }}>Continue</Button>}
-        {s === 3 && <Button kind="main" big disabled={!plan.value} onClick={begin}>{plan.value?.missing.length ? 'Install' : 'Check everything'}</Button>}
-        {s === 4 && (i?.failed.length ? <Button kind="main" big icon="again" onClick={() => call('models.resume').catch(complain)}>Retry</Button> : i?.paused ? <Button kind="main" big icon="play" onClick={() => call('models.resume').catch(complain)}>Continue</Button> : <Button big icon="pause" onClick={() => call('models.pause').catch(complain)}>Pause</Button>)}
-        {s === 5 && phase.value === 'error' && <><Button kind="main" big onClick={() => call('models.repair').then(r => { if (r.broken.length) step.value = 4; else examine().then(g => { if (g) step.value = 6 }) }).catch(complain)}>Repair</Button><Button kind="plain" big onClick={launch}>Start anyway</Button></>}
-        {s === 6 && <Button kind="main" big busy={leaving.value} onClick={launch}>Launch Jarvis</Button>}
-        {(s === 4 || s === 5) && <Button kind="plain" onClick={() => call('app.show_log').catch(complain)}>Open the log</Button>}</div></div></div>
+        {(s === 3 || s === 4) && <Button kind="plain" big onClick={() => { trouble.value = null; step.value = s - 1 }}>Back</Button>}
+        {s === 2 && <Button kind="main" big disabled={!pc.value || blocked} onClick={() => { step.value = 3 }}>Continue</Button>}{s === 2 && blocked && <Button kind="plain" onClick={detect}>Check again</Button>}
+        {s === 3 && <Button kind="main" big disabled={!own.value && !advice.value[profile.value]?.pick} onClick={() => { step.value = 4 }}>Continue</Button>}
+        {s === 4 && <Button kind="main" big disabled={!plan.value} onClick={begin}>{plan.value?.missing.length ? 'Install' : 'Check everything'}</Button>}
+        {s === 5 && (i?.failed.length ? <Button kind="main" big icon="again" onClick={() => call('models.resume').catch(complain)}>Retry</Button> : i?.paused ? <Button kind="main" big icon="play" onClick={() => call('models.resume').catch(complain)}>Continue</Button> : <Button big icon="pause" onClick={() => call('models.pause').catch(complain)}>Pause</Button>)}
+        {s === 6 && phase.value === 'error' && <><Button kind="main" big onClick={() => call('models.repair').then(r => { if (r.broken.length) step.value = 5; else examine().then(g => { if (g) step.value = 7 }) }).catch(complain)}>Repair</Button><Button kind="plain" big onClick={launch}>Start anyway</Button></>}
+        {s === 7 && <Button kind="main" big busy={leaving.value} onClick={launch}>Launch Jarvis</Button>}
+        {(s === 5 || s === 6) && <Button kind="plain" onClick={() => call('app.show_log').catch(complain)}>Open the log</Button>}</div></div></div>
 }
 
 const TABS: [string, string][] = [['start', 'Start'], ['parts', 'Components'], ['profile', 'Profile'], ['updates', 'Updates and backups'], ['check', 'Diagnostics']]
@@ -144,8 +148,8 @@ function Manage() {
 
 let core: Core
 function place() {
-  const w = innerWidth, h = innerHeight, m = manage.value, hello = !m && step.value === 0
-  core.place = { x: hello ? w / 2 : w * (m ? .2 : .235), y: hello ? h * .4 : m ? h * .36 : h * .42, size: hello ? Math.min(w * .22, h * .27) : Math.min(w * (m ? .15 : .185), h * .26) }
+  const w = innerWidth, h = innerHeight, m = manage.value, hello = !m && step.value === 0, talk = !m && step.value === 1
+  core.place = talk ? { x: 74, y: 78, size: 26 } : { x: hello ? w / 2 : w * (m ? .2 : .235), y: hello ? h * .4 : m ? h * .36 : h * .42, size: hello ? Math.min(w * .22, h * .27) : Math.min(w * (m ? .15 : .185), h * .26) }
   document.body.style.setProperty('--cx', core.place.x + 'px'); document.body.style.setProperty('--cy', core.place.y + 'px')
 }
 connect(async () => {
@@ -153,7 +157,7 @@ connect(async () => {
   document.body.innerHTML = '<div id="backdrop"></div><canvas id="core"></canvas><div id="root"></div><div class="reveal"></div>'
   core = new Core(document.querySelector('canvas')!)
   effect(() => {
-    const i = install.value, building = !manage.value && step.value === 4
+    const i = install.value, building = !manage.value && step.value === 5
     core.phase = leaving.value ? 'acting' : building ? (i?.failed.length ? 'error' : i?.paused ? 'asleep' : 'loading') : i?.busy && manage.value ? 'working' : phase.value
     core.progress = building ? .06 + .94 * (i?.progress ?? 0) : manage.value || step.value !== 0 ? 1 : .55
   })
@@ -164,8 +168,8 @@ connect(async () => {
   const o = overview.value
   manage.value = !!o && (o.complete && (o.options.finished || !o.options.profile))
   if (!manage.value && o?.unfinished.length) {      // pick up an interrupted first installation
-    step.value = 4; phase.value = 'loading'
-    call('models.install', { parts: o.unfinished }).then(loadParts).catch(p => { trouble.value = p; step.value = 1; detect() })
+    step.value = 5; phase.value = 'loading'
+    call('models.install', { parts: o.unfinished }).then(loadParts).catch(p => { trouble.value = p; step.value = 2; detect() })
   }
   render(<Root />, document.getElementById('root')!)
 })
