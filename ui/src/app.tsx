@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { call, connect, on } from './bridge'
 import { Core } from './core'
 import css from './style.css'
-import { act, copy, go, install, live, loadHeads, loadParts, loadPrefs, memory, page, palette, prefs, quiet, show } from './store'
+import { act, copy, go, install, live, loadHeads, loadParts, loadPrefs, memory, page, palette, prefs, quiet, set, show, wide } from './store'
 import { asked, Dialogs, Icon, IconButton, Over, Toasts } from './ui'
 import { WindowBar } from './window'
 import { Home } from './pages/home'
@@ -34,9 +34,15 @@ function Palette() {
 }
 const Found = () => { const p = paths.value; return p && <div class="drawer" style="width:440px"><div class="row" style="margin-bottom:6px"><h2 class="grow">{p.exact ? 'Found' : 'Closest names'}</h2><IconButton icon="x" label="Close" onClick={() => paths.value = null} /></div><p class="dim" style="font-size:13px;margin-bottom:12px">{p.copied ? 'The path is on the clipboard.' : 'Choose one to copy its path, or say “copy the second one”.'}{p.partial ? ' Not every folder could be searched.' : ''}</p>{p.paths.map((path: string, i: number) => <button type="button" class="song" key={path} onClick={() => copy(path, 'Path copied')}><span class="mono dim" style="width:16px">{i + 1}</span><span class="grow" style="overflow-wrap:anywhere">{path}</span></button>)}</div> }
 
+/** Ctrl B: everything beside the content away, or back again. */
+function panels() {
+  const p = prefs.value, open = p.rail !== false || (page.value === 'chat' && p.chatlist !== false)
+  set('rail', !open)
+  if (page.value === 'chat') set('chatlist', !open)
+}
 let core: Core
 function place() {
-  const w = innerWidth, h = innerHeight, rail = w <= 1100 ? 64 : 204, welcome = !!setup.value, home = page.value === 'home' && !welcome, track = !!live.value.track
+  const w = innerWidth, h = innerHeight, rail = wide.value ? 204 : 64, welcome = !!setup.value, home = page.value === 'home' && !welcome, track = !!live.value.track
   const x = welcome ? w * .235 : home ? rail + (w - rail) / 2 : rail > 100 ? 36 : 32, y = welcome ? h * .47 : home ? h * (track ? .355 : .385) : 46, size = welcome ? Math.min(w * .19, h * .27) : home ? Math.min((w - rail) * .235, h * (track ? .2 : .235)) : 15
   core.place = { x, y, size }
   document.body.style.setProperty('--cx', x + 'px'); document.body.style.setProperty('--cy', y + 'px')
@@ -59,12 +65,14 @@ function App() {
       if (k === 'KeyK') { e.preventDefault(); palette.value = !palette.value }
       if (k === 'KeyN') { e.preventDefault(); show(null) }
       if (k === 'KeyM') { e.preventDefault(); act('mute') }
+      if (k === 'KeyB') { e.preventDefault(); panels() }
     }
     addEventListener('keydown', keys); return () => removeEventListener('keydown', keys)
   }, [])
   if (setup.value) return <><WindowBar /><Welcome /><Toasts /></>
-  return <div class={`shell ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
-    <div class="rail"><div class="brand"><span>Jarvis</span></div>
+  return <div class={`shell ${wide.value ? '' : 'slim'} ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
+    <div class="rail"><div class="brand"><span class="grow">Jarvis</span>{wide.value && <IconButton icon="panel" label="Close the side panel (Ctrl B)" onClick={() => set('rail', false)} />}</div>
+      {!wide.value && prefs.value.rail === false && <button type="button" class="nav" title="Open the side panel (Ctrl B)" aria-label="Open the side panel" onClick={() => set('rail', true)}><Icon name="panel" /></button>}
       {PAGES.slice(0, 6).map(([k, n, i]) => <button type="button" class="nav" key={k} title={n} aria-current={page.value === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={i} /><span class="word">{n}</span>{k === 'models' && busy && <span class="count mono ion">{Math.floor(100 * install.value!.progress)}%</span>}</button>)}
       <div class="foot"><button type="button" class={'mic ' + s.wake} title={s.wake === 'off' ? 'Listen for Jarvis' : 'Stop listening'} onClick={() => act('mute')}><i /><span class="word">{{ on: 'Microphone on', starting: 'Starting', off: 'Microphone off' }[s.wake]}</span></button>
         <button type="button" class="nav" title="Settings" aria-current={page.value === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="settings" /><span class="word">Settings</span></button></div></div>

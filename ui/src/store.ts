@@ -34,6 +34,11 @@ export const messages = signal<Message[]>([])
 export const writing = signal<Record<string, string>>({})      // chat id: the words so far
 export const chatTrouble = signal<{ chat: string; problem: Problem } | null>(null)
 export const palette = signal(false)
+export const width = signal(innerWidth)
+addEventListener('resize', () => { width.value = innerWidth })
+/** The page list shows words, or only icons in a small window or when closed. */
+export const wide = computed(() => width.value > 1100 && prefs.value.rail !== false)
+export const listed = computed(() => prefs.value.chatlist !== false)
 export const quiet = computed(() => prefs.value.motion === false)
 
 export const act = (key: string, arg: any = '') => call('app.action', { key, arg: String(arg) }).catch(complain)

@@ -137,7 +137,7 @@ class App(QMainWindow):
         self.tick = QTimer(self)
         self.tick.timeout.connect(self.update_time)
         self.tick.start(350)
-        self.job(self.start_api, self.ready)
+        self.wake_up()
         self.match_pending()
         self.sampler = QTimer(self)
         self.sampler.timeout.connect(self.sample)
@@ -181,7 +181,8 @@ class App(QMainWindow):
         if self.waiting:
             self.chat_turn = (self.turn, chat)
         else:
-            self.chats.outcome(chat, self.answer or "That is not possible right now.")
+            reason = self.answer if self.model_busy or not localai.enabled() else self.status.lstrip("● ")
+            self.chats.outcome(chat, reason or "I could not start on that. Please try once more.")
 
     def told_chat(self, turn, reply):
         if self.chat_turn and self.chat_turn[0] == turn and reply:
@@ -447,7 +448,7 @@ class App(QMainWindow):
             self.answer = reply
             self.told_chat(turn, reply)
         wanted = self.prefs.value("brain/speak", True, type=bool) and (not self.typed or self.prefs.value("brain/speak_typed", True, type=bool))
-        if not (aloud or wanted):
+        if not self.api or not (aloud or wanted):
             self.follow = False
             self.volume()
             return self.stay_open()
@@ -616,7 +617,8 @@ class App(QMainWindow):
             self.showMaximized()
 
     def place_video(self):
-        left = 204 if self.width() > 1100 else 64       # beside the page list, above the command line
+        wide = self.width() > 1100 and self.prefs.value("ui/rail", True, type=bool)
+        left = 204 if wide else 64      # beside the page list, above the command line
         room, tall = self.width() - left - 96, self.height() - 56 - 200
         w = int(min(room, tall * 16 / 9))
         self.video.setGeometry(left + 48 + (room - w) // 2, 56, w, w * 9 // 16)
@@ -776,6 +778,8 @@ class App(QMainWindow):
                     self.signal.emit(lambda: ok(val))
             except Exception as e:
                 msg = str(e) if isinstance(e, ValueError) else type(e).__name__
+                if not isinstance(e, ValueError):
+                    logging.getLogger("jarvis").warning("%s", type(e).__name__, exc_info=True)
                 if self.running:
                     self.signal.emit(lambda: (fail or self.error)(msg))
 
@@ -789,6 +793,14 @@ class App(QMainWindow):
         turn = self.turn
         # An old problem must not colour the window for ever.
         QTimer.singleShot(9000, lambda: setattr(self, "status", "Jarvis") if self.turn == turn and self.status.startswith("●") else None)
+
+    def wake_up(self):
+        def failed(message):
+            self.error("The voice service did not start. Trying again")
+            print("Voice service:", message)
+            QTimer.singleShot(8000, lambda: self.wake_up() if self.running and not self.api else None)
+
+        self.job(self.start_api, self.ready, failed)
 
     def start_api(self):
         launched = False
@@ -806,10 +818,17 @@ class App(QMainWindow):
                     not in s.get(URL + "openapi.json", timeout=4).json()["paths"]
                 ):
                     raise ValueError("Restart Jarvis")
-                s.post(URL + "radio/warm", timeout=6).raise_for_status()
+                try:
+                    s.post(URL + "radio/warm", timeout=10).raise_for_status()
+                except requests.RequestException as problem:
+                    print("Warming up later:", type(problem).__name__)      # only makes the first answer quicker
                 return s
-            except (FileNotFoundError, requests.ConnectionError):
+            # Right after an installation everything is read for the first time, so a slow reply is no failure.
+            except (FileNotFoundError, requests.ConnectionError, requests.Timeout):
                 if not launched:
+                    if self.api_process and self.api_process.poll() is None:
+                        launched = True     # an earlier attempt is still starting
+                        continue
                     self.api_process = subprocess.Popen(
                         [
                             str(Path(sys.executable).with_name("python.exe")), "-B", "-X", "utf8",
@@ -1067,7 +1086,7 @@ class App(QMainWindow):
             return
         if not self.chat_available():
             return
-        if not self.api:
+        if not self.api and not typed:      # understanding and doing need no voice service, only hearing does
             return self.error("Still waking up")
         self.waiting = True
         self.status = "Thinking…"

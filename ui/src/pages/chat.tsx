@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { size, when } from '../format'
 import { Markdown } from '../markdown'
-import { chatTrouble, copy, go, heads, live, loadHeads, Message, messages, openChat, prefs, set, show, writing } from '../store'
+import { chatTrouble, copy, go, heads, listed, live, loadHeads, Message, messages, openChat, prefs, set, show, writing } from '../store'
 import { ask, Button, complain, Empty, Icon, IconButton, Switch, toast, Trouble } from '../ui'
 
 interface Pick { path: string; name: string; size: number; kind: string }
@@ -53,12 +53,12 @@ export function Chat() {
       .then(all => attach([...files, ...all].slice(0, 6))).catch(complain)
   }
   const title = heads.value.find(h => h.id === chat)?.title
-  return <div class="page chat" onDragOver={e => { e.preventDefault(); drag(true) }} onDragLeave={e => e.currentTarget === e.target && drag(false)} onDrop={drop}>
-    <div class="side"><div class="find"><input class="field" placeholder="Search" aria-label="Search conversations" value={query} onInput={e => find(e.currentTarget.value)} /><IconButton icon="plus" label="New conversation" onClick={() => show(null)} /></div>
+  return <div class={'page chat ' + (listed.value ? '' : 'closed')} onDragOver={e => { e.preventDefault(); drag(true) }} onDragLeave={e => e.currentTarget === e.target && drag(false)} onDrop={drop}>
+    <div class="side"><div class="find"><input class="field" placeholder="Search" aria-label="Search conversations" value={query} onInput={e => find(e.currentTarget.value)} /><IconButton icon="plus" label="New conversation" onClick={() => show(null)} /><IconButton icon="panel" label="Close the list (Ctrl B)" onClick={() => set('chatlist', false)} /></div>
       <div class="past">{heads.value.map(h => <button type="button" class="entry" key={h.id} aria-current={h.id === chat} onClick={() => show(h.id)}><span class="cut">{h.title}</span><small class="cut">{h.last || when(h.used)}</small></button>)}
         {!heads.value.length && <p class="dim" style="padding:12px;font-size:13px">{query ? 'Nothing found' : 'Your conversations will be here.'}</p>}</div></div>
     <div class="main">
-      <div class="top"><h3 class="cut grow">{title ?? ''}</h3>{chat && <><IconButton icon="edit" label="Rename" onClick={() => ask({ title: 'Rename conversation', yes: 'Rename', fields: [{ key: 'title', label: 'Title', value: title, max: 90 }], done: v => call('chats.rename', { chat, title: v.title }).then(() => loadHeads(query)).catch(complain) })} />
+      <div class="top">{!listed.value && <><IconButton icon="panel" label="Open the list (Ctrl B)" onClick={() => set('chatlist', true)} /><IconButton icon="plus" label="New conversation" onClick={() => show(null)} /></>}<h3 class="cut grow">{title ?? ''}</h3>{chat && <><IconButton icon="edit" label="Rename" onClick={() => ask({ title: 'Rename conversation', yes: 'Rename', fields: [{ key: 'title', label: 'Title', value: title, max: 90 }], done: v => call('chats.rename', { chat, title: v.title }).then(() => loadHeads(query)).catch(complain) })} />
         <IconButton icon="save" label="Save as a file" onClick={() => call('chats.markdown', { chat }).then(f => call('app.save', { name: f.name + '.md', text: f.text })).then(p => p && toast('Saved', p)).catch(complain)} />
         <IconButton icon="trash" label="Delete" onClick={() => ask({ title: 'Delete this conversation?', text: 'It cannot be brought back.', yes: 'Delete', done: () => call('chats.delete', { chat }).then(() => { show(null); loadHeads(query) }).catch(complain) })} /></>}</div>
       <div class="flow" ref={flow} onScroll={e => { const f = e.currentTarget; stick.current = f.scrollHeight - f.scrollTop - f.clientHeight < 60 }}><div>

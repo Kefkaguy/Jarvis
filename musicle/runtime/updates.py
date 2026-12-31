@@ -17,13 +17,15 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "2.0.0"
+VERSION = "2.0.2"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json")
 NOTES = [
+    dict(version="2.0.2", title="Better conversations", items=["Short, natural replies to small talk", "Typed orders work even while the voice is still starting", "Side panels can be closed, also with Ctrl B"]),
+    dict(version="2.0.1", title="Reliable first start", items=["Voice also starts when the PC is slow right after an installation", "Quicker start of installed copies"]),
     dict(version="2.0.0", title="A new Jarvis", items=[
         "A launcher that checks this PC, recommends a model and installs everything with real progress",
         "A new interface with a command centre, conversations, memory, models, music and system pages",

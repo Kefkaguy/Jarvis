@@ -515,6 +515,8 @@ class Agent:
             return self.watch_now(asked or message, "sp=" in go_to, message, reply)
         menu = pc.start_menu()
         account = meant(account, [message, *earlier])
+        if go_to and "." not in go_to and alike(go_to, "chrome"):
+            name, go_to = name or go_to, ""     # the browser itself was meant, not a search for its name
         browser = alike(name, "chrome") if name else False
         if go_to or account and (not name or browser):
             # "Open YouTube" can be a program here. What is installed under that very name comes first.

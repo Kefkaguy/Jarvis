@@ -55,7 +55,7 @@ class Surface(QObject):
             return "listening"
         if a.speaking:
             return "speaking"
-        if a.model_busy or not a.api:
+        if a.model_busy:
             return "loading"
         if a.status.startswith("●"):
             return "error"
@@ -63,6 +63,8 @@ class Surface(QObject):
             return "acting"
         if a.waiting or a.transcribing or a.rendering:
             return "thinking"
+        if not a.api:
+            return "loading"
         if a.models.manager.busy() or a.chats.running:
             return "working"
         if not a.model_on:
@@ -79,10 +81,10 @@ class Surface(QObject):
         phase = self.phase()
         busy = a.status.rstrip("…") if a.waiting or a.transcribing or a.status.startswith("●") else ""
         title = ("Listening" if phase == "listening" else "Speaking" if phase == "speaking" else "Loading the model" if a.model_busy
-                 else "Waking up" if not a.api else busy.lstrip("● ") if busy
+                 else busy.lstrip("● ") if busy else "Waking up" if not a.api
                  else "Go on, I'm listening" if a.ear and not a.ear.once and a.ear.is_open()
                  else "No model is switched on" if phase == "asleep" else "Say what you need")
-        wake = "off" if not a.ear or a.ear.once else "on" if a.ear.ready else "starting"
+        wake = "off" if not a.ear or a.ear.once else "on" if a.ear.ready and a.api else "starting"
         bands = a.ear.bands if a.ear and a.capturing else a.bands if a.speaking else []
         data = dict(title=title, line=a.answer, wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
                     ready=bool(a.api), suspended=False, model=a.model_name, chatOn=a.model_on, task=a.status if phase == "acting" else "",

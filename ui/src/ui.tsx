@@ -14,7 +14,7 @@ const PATHS: Record<string, string> = {
   plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18', search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', check: 'M5 12.5l4.5 4.5L19 7.5', again: 'M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5',
   trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', edit: 'M5 19h3.5L19 8.5 15.5 5 5 15.5z', clip: 'M19 11l-7.5 7.5a4.2 4.2 0 0 1-6-6L13 5a2.8 2.8 0 0 1 4 4l-7.5 7.5a1.4 1.4 0 0 1-2-2L14 8', save: 'M12 4v11M7 10.5l5 5 5-5M5 20h14',
   speak: 'M5 9.5v5M9 6.5v11M13 9v6M17 5v14M21 10v4', file: 'M6 3h8l4 4v14H6zM14 3v4h4', image: 'M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17', folder: 'M3 6h6l2 2h10v11H3z', warn: 'M12 4L2.5 20h19zM12 10v5M12 17.5v.2', down: 'M6 9l6 6 6-6',
-  min: 'M5 12h14', max: 'M6 6h12v12H6z', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  panel: 'M4 5h16v14H4zM9.5 5v14', min: 'M5 12h14', max: 'M6 6h12v12H6z', bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   clock: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 7.5V12l3 2', globe: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16', key: 'M14.5 9.5a4 4 0 1 0-4 4L4 20M7 17l2 2', out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 }
 export function Icon({ name, fill }: { name: string; fill?: boolean }) {

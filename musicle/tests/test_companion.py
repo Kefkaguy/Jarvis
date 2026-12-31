@@ -132,6 +132,45 @@ class Activity(unittest.TestCase):
             self.assertEqual(turn.call_args.args[2]["properties"]["action"]["const"], "talk")
             self.assertTrue(turn.call_args.kwargs["passive"])
 
+    def test_opening_the_browser_is_not_a_search_for_it(self):
+        import agent
+        work = agent.Agent()
+        with patch.object(agent.pc, "start_menu", return_value={"Google Chrome": "x"}), \
+             patch.object(agent.pc, "open_app") as program, \
+             patch.object(agent.chrome, "open_chrome", return_value="Chrome is open") as opened:
+            work.open_now("", "", "chrome", "can you open chrome", "Done, sir.")
+            work.open_now("Chrome", "", "", "open chrome", "Done, sir.")
+            work.open_now("", "", "mechanical keyboards", "google mechanical keyboards", "Done, sir.")
+            work.open_now("", "", "chrome.google.com", "open the chrome web store", "Done, sir.")
+        self.assertEqual([c.args[1] for c in opened.call_args_list], ["mechanical keyboards", "chrome.google.com"])
+        self.assertEqual([c.args[0] for c in program.call_args_list], ["Google Chrome", "Google Chrome"])
+
+    def test_typed_orders_need_no_voice_service(self):
+        from desktop import App
+        host = Mock(api=None, joins="", turn=1, history=[], locations=[], level=5, user_paused=False)
+        host.chat_available.return_value = True
+        host.presence.context.return_value = {}
+        with patch("desktop.playlists.looks_like", return_value=False):
+            App.heard(host, "open chrome", typed=True)
+            host.job.assert_called_once()
+            host.job.reset_mock()
+            App.heard(host, "open chrome", spoken=True)
+            host.job.assert_not_called()
+
+    def test_a_slow_voice_service_is_waited_for(self):
+        """The first start after an installation can take longer than any single reply is given."""
+        import desktop
+        import requests
+        paths = Mock(json=lambda: {"paths": {"/v1/assistant/speak": {}}})
+        session = Mock(headers={})
+        session.get.side_effect = [requests.ReadTimeout(), requests.ConnectionError(), Mock(), requests.ReadTimeout(), Mock(), paths]
+        session.post.side_effect = requests.ReadTimeout()
+        host = SimpleNamespace(api_process=Mock(poll=lambda: None))
+        with patch.object(desktop.requests, "Session", return_value=session), patch.object(desktop.time, "sleep"), \
+             patch.dict("os.environ", DJK_API_TOKEN="x" * 30), patch.object(desktop.subprocess, "Popen") as started:
+            self.assertIs(desktop.App.start_api(host), session)
+            started.assert_not_called()     # one is already on its way
+
     def test_changed_turn_discards_offer(self):
         from desktop import App
         state = presence.Presence()

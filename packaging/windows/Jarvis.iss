@@ -145,6 +145,9 @@ begin
   if not Exec(Base + '\python\{#Python}\python.exe', '-I -m venv --without-pip "' + Base + '\jarvis-runtime"', Base, SW_HIDE, ewWaitUntilTerminated, Code)
     or (Code <> 0) then
     RaiseException('The private Python runtime could not be prepared (' + IntToStr(Code) + ').');
+  // Compiled once here, instead of again at every start. Without it Jarvis still works, only slower.
+  WizardForm.StatusLabel.Caption := 'Making Jarvis start faster';
+  Exec(ExpandConstant('{#EnvDir}\Scripts\python.exe'), ExpandConstant('-I -m compileall -q -j 4 "{#EnvDir}\Lib\site-packages" "{app}\musicle\runtime" "') + Base + '\python\{#Python}\Lib"', Base, SW_HIDE, ewWaitUntilTerminated, Code);
 #ifndef LayoutTest
   if not WizardSilent then
     Exec(ExpandConstant('{#EnvDir}\Scripts\pythonw.exe'), ExpandConstant('-B -X utf8 "{app}\musicle\runtime\launcher.py" --manage'), ExpandConstant('{app}'), SW_SHOW, ewNoWait, Code);

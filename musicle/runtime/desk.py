@@ -19,7 +19,7 @@ from rpc import Problem, method
 FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=False, learn=False, awareness=True,
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False, idle_split=True)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), voice_volume=(100, 20, 100))
-LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), keep=(0, int), microphone=("", str))
+LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
 
@@ -96,6 +96,8 @@ class Desk(Files):
         if key == "microphone" and a.ear and not a.ear.once:
             a.set_wake(False, once=True)
             a.set_wake(True)
+        if key == "rail":
+            a.place_video()
         if key == "keep":
             a.chats.tidy()
         conversation.resting = a.prefs.value("brain/idle_split", True, type=bool)

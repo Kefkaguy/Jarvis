@@ -92,7 +92,7 @@ def do_libraries(part, report):
     report("configuring", have, need)
     with (HOME / "libraries.log").open("wb") as out:
         proc = subprocess.Popen([str(uv), "--no-config", "--no-progress", "pip", "install", "--python", sys.executable,
-                                 "--require-hashes", "--link-mode", "copy", "-r", str(components.requirements())],
+                                 "--require-hashes", "--link-mode", "copy", "--compile-bytecode", "-r", str(components.requirements())],
                                 stdout=out, stderr=out, **QUIET)
         while proc.poll() is None:
             time.sleep(1.5)
