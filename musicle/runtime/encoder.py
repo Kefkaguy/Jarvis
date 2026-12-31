@@ -1,9 +1,10 @@
 """Frozen multilingual encoder used by the listener and ranking API. Run this file to download it."""
 
-import torch
-from torch.nn import functional as F
+from lazy import Lazy
 from functools import lru_cache
 from assets import HOME
+
+torch, F = Lazy("torch"), Lazy("torch.nn.functional")
 
 REPO = "intfloat/multilingual-e5-small"
 REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
@@ -41,8 +42,12 @@ def load():
     return model, AutoTokenizer.from_pretrained(path, local_files_only=True)
 
 
-@torch.inference_mode()
 def text_vectors(strings, query=False):
+    with torch.inference_mode():
+        return vectors(strings, query)
+
+
+def vectors(strings, query):
     model, tok = load()
     parts = []
     for start in range(0, len(strings), 24):

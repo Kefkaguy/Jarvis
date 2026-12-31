@@ -37,6 +37,13 @@ def sentences(text, enough=70):
     return [part for piece in out for part in ([piece] if len(piece) <= 420 else re.findall(r".{1,400}(?:[,;:]\s|$)|.{1,400}", piece))]
 
 
+def closer(samples, rate, pause=.24):
+    """Between two sentences of one answer the silence of both ends adds up. This leaves one breath."""
+    x = np.asarray(samples)
+    loud = np.flatnonzero(np.abs(x.astype("i4")) > 260)
+    return x[:min(len(x), loud[-1] + int(rate * pause))] if len(loud) else x
+
+
 def readable(text):
     """Written Markdown as something that can be said."""
     text = re.sub(r"```.*?(```|$)", " ", text, flags=re.S)

@@ -193,5 +193,65 @@ class TheBridge(unittest.TestCase):
         self.assertEqual(by[3]["problem"]["code"], "unknown")
 
 
+class Speech(unittest.TestCase):
+    def test_pieces_keep_every_word(self):
+        import sound
+        for text in ("Done, sir.", "One. Two. Three.", "Mr. Smith called at 5.30. He wants the report by Friday, sir, and he sounded tense. Shall I write back?",
+                     "Тепловой насос переносит тепло, а не создаёт его, сэр. Хладагент забирает тепло даже в мороз. Затем компрессор сжимает его.", "word, " * 200):
+            pieces = sound.sentences(text)
+            self.assertEqual(" ".join(" ".join(pieces).split()), " ".join(text.split()))
+            self.assertTrue(all(len(p) <= 440 for p in pieces))
+        self.assertEqual(sound.sentences("Done, sir."), ["Done, sir."])
+        self.assertEqual(sound.sentences("  "), [])
+
+    def test_bands_follow_the_pitch(self):
+        import numpy as np
+        import sound
+        tone = lambda hz: sound.bands(8000 * np.sin(np.arange(800) * 2 * np.pi * hz / 24000), 24000)
+        low, high = tone(150), tone(4000)
+        self.assertLess(low.index(max(low)), 4)
+        self.assertGreater(high.index(max(high)), 8)
+        self.assertEqual(sound.bands(np.zeros(800), 24000), [0] * 12)
+        self.assertTrue(all(0 <= v <= 1 for v in low + high))
+
+    def test_markdown_becomes_speech(self):
+        import sound
+        self.assertEqual(sound.readable("# Hi\n- **one** [link](http://x.y)\n```py\nx=1\n```\nDone"), "Hi. one link. Done")
+
+
+class Permissions(unittest.TestCase):
+    def setUp(self):
+        import permissions
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(permissions, "FILE", folder / "p.json"))
+        self.p = permissions
+
+    def test_every_tool_belongs_to_a_group_or_is_harmless(self):
+        import agent
+        tools = {s["properties"]["tool"]["const"] for s in agent.STEP["anyOf"]}
+        self.assertEqual(tools - set(self.p.OF), {"music", "ask", "finish"})
+        self.assertLessEqual(set(self.p.OF), tools)
+
+    def test_never_and_ask_are_enforced(self):
+        import agent
+        from pc import Confirm
+        work, step = agent.Agent(), dict(tool="delete", path="C:/x.txt")
+        job = lambda: dict(asked={"delete_something"}, online=False, read=False, active=lambda: True, done=[], results=[], calls=[])
+        with patch("agent.pc.recycle", return_value="Deleted") as gone:
+            self.assertEqual(work.do(job(), step, None), "Deleted")
+            self.p.choose("files", "off")
+            with self.assertRaisesRegex(ValueError, "switched off"):
+                work.do(job(), step, None)
+            self.p.choose("files", "ask")
+            with self.assertRaises(Confirm) as need:
+                work.do(job(), step, None)
+            self.assertIn(need.exception.kind, agent.QUESTIONS["en"])
+            self.assertIn(need.exception.kind, agent.QUESTIONS["ru"])
+            self.assertEqual(gone.call_count, 1)
+            self.assertEqual(work.do(job(), step, "allowed"), "Deleted")
+        with self.assertRaises(ValueError):
+            self.p.choose("files", "maybe")
+
+
 if __name__ == "__main__":
     unittest.main()

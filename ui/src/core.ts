@@ -66,7 +66,7 @@ void main() {
     gl_PointSize = uDpr * lens * (1. + 1.3 * a.w * a.w) * mix(1., .7, uSmall);
     light = (.12 + .75 * near * a.w) * (.55 + uLight * .5) + sound * .4;
   }
-  vColour = vec4(colour, light * mix(.04, 1., shown) * mix(1., 1.9, uSmall));
+  vColour = vec4(colour, light * mix(.04, 1., shown) * mix(1., .62, uSmall));
 }`
 
 const FRAGMENT = `#version 300 es
@@ -100,7 +100,7 @@ export class Core {
   private still = matchMedia('(prefers-reduced-motion:reduce)')
   private gl: WebGL2RenderingContext | null = null
   private at_: Record<string, WebGLUniformLocation | null> = {}
-  private counts = { index: 0, grain: 0, first: 0 }
+  private counts = { index: 0, grain: 0, first: 0, steps: 0, outer: 0 }
   private buffers: WebGLBuffer[] = []
   failed = false
   suspended = false
@@ -133,6 +133,7 @@ export class Core {
     for (const name of ['Res', 'Centre', 'Scale', 'Time', 'Spin', 'Dpr', 'Grain', 'Shown', 'Small', 'Open', 'Tube', 'Twist', 'Pitch', 'Tall', 'Pulse', 'Gather', 'Light', 'Voice', 'Tear', 'Bands', 'Steel', 'Lit'])
       this.at_[name] = gl.getUniformLocation(program, 'u' + name)
     const shells = this.light ? [64, 40] : [132, 92, 60], steps = this.light ? 72 : 128, grains = this.light ? 420 : 2100
+    // At the size of a logo only a few strands of the outer shell can be told apart.
     const lines = shells.reduce((a, b) => a + b), data = new Float32Array((lines * steps + grains) * 4), index = new Uint32Array(lines * steps * 2)
     let seed = 11, v = 0, k = 0
     const random = () => (seed = seed * 16807 % 2147483647) / 2147483647
@@ -154,7 +155,7 @@ export class Core {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, order); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0)
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE)
-    this.counts = { index: k, grain: grains, first }
+    this.counts = { index: k, grain: grains, first, steps, outer: shells[0] }
   }
 
   private frame(ms: number) {
@@ -190,7 +191,9 @@ export class Core {
     set('Open', n.open); set('Tube', n.tube); set('Twist', n.twist); set('Pitch', n.pitch); set('Tall', n.tall); set('Pulse', n.pulse)
     set('Gather', n.gather); set('Light', n.light); set('Voice', n.voice); set('Tear', n.tear)
     gl.uniform1fv(u.Bands, this.heard); gl.uniform3fv(u.Steel, this.steel); gl.uniform3fv(u.Lit, this.lit)
-    set('Grain', 0); gl.drawElements(gl.LINES, this.counts.index, gl.UNSIGNED_INT, 0)
+    set('Grain', 0)
+    if (small < .6) gl.drawElements(gl.LINES, this.counts.index, gl.UNSIGNED_INT, 0)
+    else for (let s = 0; s < this.counts.outer; s += this.light ? 3 : 6) gl.drawElements(gl.LINES, this.counts.steps * 2, gl.UNSIGNED_INT, s * this.counts.steps * 8)
     if (small < .6) { set('Grain', 1); gl.drawArrays(gl.POINTS, this.counts.first, this.counts.grain) }
   }
 }

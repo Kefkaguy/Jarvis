@@ -15,7 +15,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QSizeGrip
 from assets import HOME
-from desk import Files, spawn
+from files import Files, spawn
 from models_admin import Models, ready
 from native_style import STYLE
 from rpc import Problem, method
@@ -121,6 +121,7 @@ class Launcher(QMainWindow):
             box.exec()
             if box.clickedButton() is not go:
                 return event.ignore()
+        self.view.bridge.closed = True
         self.models.close()
         event.accept()
         QApplication.quit()

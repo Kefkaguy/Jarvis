@@ -46,5 +46,5 @@ try {
     Invoke-Step 'Spare voices' { & $python -B "$runtime\voice.py" }
     Invoke-Step 'Hearing, voices, player and icons' { & "$PSScriptRoot\build-musicle.ps1" }
     Set-Content $finished (Get-Date -Format s)
-    'Jarvis is installed. Open Musicle from the Start menu or the desktop.'
+    'Jarvis is installed. Open Jarvis from the Start menu or the desktop.'
 } finally { Pop-Location; $lock.ReleaseMutex() }

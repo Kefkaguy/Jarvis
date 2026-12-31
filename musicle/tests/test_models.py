@@ -134,3 +134,7 @@ class LocalModels(unittest.TestCase):
                 localai.use(path)
             boot.assert_not_called()
             self.assertEqual(localai.settings(), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

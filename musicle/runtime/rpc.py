@@ -37,6 +37,7 @@ class Bridge(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.methods = {}
+        self.closed = False     # answers nobody waits for any more are dropped
         self.pool = ThreadPoolExecutor(6, thread_name_prefix="rpc")
         self._run.connect(lambda work: work())      # from a worker back to the window's thread
 
@@ -72,6 +73,8 @@ class Bridge(QObject):
                     raise Problem(f"Unknown request {name}", code="unknown")
                 self.answer(number, fn(**json.loads(params or "{}")))
             except Exception as error:
+                if self.closed:
+                    return
                 problem = explain(error)
                 if problem["code"] in ("internal", "unknown"):
                     log.exception("%s", name)

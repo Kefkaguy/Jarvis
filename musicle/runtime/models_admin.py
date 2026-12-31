@@ -100,7 +100,7 @@ class Models:
     def discover(self, query="", kind="original", refresh=False):
         """The ranked list, or exactly the page someone pasted."""
         found = self.hardware or self.detect()
-        ranked = recommend.rank("maximum", found, "all" if query else kind, refresh, deep=10)
+        ranked = recommend.rank("balanced", found, "all" if query else kind, refresh, deep=12)
         words = query.lower().split()
         rows = [r for r in ranked["rows"] if all(w in (r["name"] + " " + (r["maker"] or "") + " " + r["repo"]).lower() for w in words)]
         have = {p.model.get("repo") for p in self.parts().values() if p.model and components.installed(p)}

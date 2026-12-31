@@ -503,7 +503,7 @@ class App(QMainWindow):
             return wav, rest
 
         task(make)
-        self.job(first, lambda found: self.handle(dict(event="speech", wav=found[0], rest=found[1]), turn), failed)
+        self.job(first, lambda found: self.handle(dict(event="speech", wav=found[0], rest=found[1], count=len(parts)), turn), failed)
 
     def dispatch(self, plan, turn, text):
         if turn != self.turn or not plan:
@@ -1137,12 +1137,18 @@ class App(QMainWindow):
                 with wave.open(io.BytesIO(e["wav"])) as f:
                     sr = f.getframerate()
                 with sd.RawOutputStream(samplerate=sr, channels=1, dtype="int16", blocksize=sr//50, latency="low") as out:
-                    for wav in itertools.chain([e["wav"]], e.get("rest", ())):
+                    sounds = itertools.chain([e["wav"]], e.get("rest", ()))
+                    for n, wav in enumerate(sounds, 1):
                         with wave.open(io.BytesIO(wav)) as f:
-                            while self.running and turn == self.turn and (b := f.readframes(sr // 30)):
-                                x = np.frombuffer(b, "<i2")
-                                self.energy, self.bands = min(1.0, float(np.std(x)) / 5200), sound.bands(x, sr)
-                                out.write(b if loud == 1 else (x * loud).astype("<i2").tobytes())
+                            whole = np.frombuffer(f.readframes(f.getnframes()), "<i2")
+                        if n < e.get("count", 1):
+                            whole = sound.closer(whole, sr)
+                        for at in range(0, len(whole), sr // 30):
+                            if turn != self.turn or not self.running:
+                                break
+                            x = whole[at:at + sr // 30]
+                            self.energy, self.bands = min(1.0, float(np.std(x)) / 5200), sound.bands(x, sr)
+                            out.write((x if loud == 1 else (x * loud).astype("<i2")).tobytes())
                         if turn != self.turn or not self.running:
                             out.abort()
                             break
@@ -1411,6 +1417,7 @@ class App(QMainWindow):
             return
         self.running = False
         self.surface.scan_cancel.set()
+        self.view.bridge.closed = True
         self.chats.close()
         self.models.close()
         self.monitor.close()

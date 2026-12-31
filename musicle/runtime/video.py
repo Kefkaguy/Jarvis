@@ -4,7 +4,7 @@ from pathlib import Path
 import os, re, threading, time, yt_dlp, shutil
 import music_client
 from concurrent.futures import ThreadPoolExecutor
-from assets import HOME, PROGRAM
+from assets import PROGRAM
 
 MEDIA = PROGRAM / "musicle"
 ROOT = Path(__file__).resolve().parents[2]

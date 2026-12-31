@@ -6,7 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI, HTTPException, Request as HTTPRequest
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-import torch, numpy as np
+import numpy as np
+from lazy import Lazy
+
+torch = Lazy("torch")     # four seconds to load, and nothing at the start needs it
 from ranking import ROOT, V, catalog, query, prepare, rank
 from intent import Start, Event, Request, Input, Track, interpret, Field
 from dialogue import Message, reply, refine, speech
@@ -41,9 +44,17 @@ async def lifespan(app):
         )
         if "artist" not in {r[1] for r in db.execute("pragma table_info(judgments)")}:
             db.execute("alter table judgments add column artist text default ''")
-    catalog()
-    query(dict(desired="music", avoid=[]))
+
+    def prepare_music():
+        """Hearing and speaking are ready at once, matching music a few seconds later."""
+        catalog()
+        query(dict(desired="music", avoid=[]))
+
+    later = threading.Timer(15, prepare_music)      # after the voice and hearing have had the processor to themselves
+    later.daemon = True
+    later.start()
     yield
+    later.cancel()
     sessions.clear()
 
 

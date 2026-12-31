@@ -18,7 +18,7 @@ const PATHS: Record<string, string> = {
   clock: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 7.5V12l3 2', globe: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16', key: 'M14.5 9.5a4 4 0 1 0-4 4L4 20M7 17l2 2', out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 }
 export function Icon({ name, fill }: { name: string; fill?: boolean }) {
-  return <svg viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
+  return <svg width="17" height="17" style="flex:none" viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { icon?: string; kind?: 'main' | 'plain' | ''; big?: boolean; danger?: boolean; busy?: boolean }

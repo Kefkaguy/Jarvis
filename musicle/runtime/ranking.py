@@ -1,10 +1,12 @@
 """Low latency ranking from frozen acoustic, semantic and affect evidence."""
 
-import json, sqlite3, torch
-from torch.nn import functional as F
+import json, sqlite3
+from lazy import Lazy
 from functools import lru_cache
 from models import ROOT
 from encoder import text_vectors
+
+torch, F = Lazy("torch"), Lazy("torch.nn.functional")
 
 V = ROOT.parent / "v03"
 W = ROOT.parent / "v04"

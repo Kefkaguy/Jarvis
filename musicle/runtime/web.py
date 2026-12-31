@@ -9,7 +9,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 from xml.etree import ElementTree
 import json
-import os
 import socket
 import subprocess
 import threading
