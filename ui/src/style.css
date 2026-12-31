@@ -139,7 +139,7 @@ div:first-child>.group:first-child,.split .group:first-child{margin-top:0}
 .playing .command{bottom:104px}.playing .home aside{bottom:186px}
 
 .home.talking aside{display:none}
-.home.talking .now{padding-top:2px}.home.talking .now h1{font-size:19px;color:var(--silver)}.home.talking .now p{margin-top:6px;font-size:14px}
+.home.talking .now{padding-top:2px}.home.talking .now h1{font-size:19px;color:var(--silver);max-width:min(560px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.3em;line-height:1.3}.home.talking .now p{margin-top:6px;font-size:14px}
 .talkflow{position:absolute;left:0;right:0;top:max(196px,calc(13.5vh + 128px));bottom:104px;overflow:auto;scrollbar-gutter:stable both-edges;padding:22px 40px 30px;mask:linear-gradient(transparent,#000 26px,#000 calc(100% - 26px),transparent);animation:fade .4s}
 .talkflow>div{max-width:680px;margin:0 auto}
 .playing .talkflow{bottom:174px}

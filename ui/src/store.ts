@@ -53,7 +53,7 @@ export function go(to: string) {
   if (live.value.video) act('hideVideo')
   page.value = to
   if (to === 'memory' || to === 'home') act('refresh')
-  if (to === 'chat' && openChat.value) show(openChat.value)       // it may have gone on elsewhere
+  if (to === 'chat' && (openChat.value || live.value.thread)) show(openChat.value || live.value.thread)       // what is being talked about now
 }
 export async function show(chat: string | null) {
   openChat.value = chat; messages.value = []; chatTrouble.value = null; page.value = 'chat'
@@ -98,7 +98,7 @@ on('chat', e => {
     if (e.message) put(said('assistant'))
     if (e.problem && (e.chat === openChat.value || e.chat === live.value.thread)) chatTrouble.value = { chat: e.chat, problem: e.problem }
     const seen = (page.value === 'chat' && e.chat === openChat.value) || (page.value === 'home' && e.chat === live.value.thread)
-    if (e.message && !seen && !e.facts?.spoken) toast('Jarvis answered', e.body.slice(0, 90))
+    if (e.message && !seen && !e.facts?.spoken) toast('Jarvis answered', e.body.replace(/\s*\[\d{1,2}\]/g, '').slice(0, 90))
   })
   if (e.kind !== 'deed') loadHeads()
 })

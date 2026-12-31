@@ -99,7 +99,7 @@ def analyse(progress=lambda done, total: None, active=lambda: True, rest=.4):
             facts = judge(rows, known)
             with library.db() as c:
                 c.executemany("insert or replace into track_facts values(?,?,?,?,?,?,?)", [
-                    (a, t, f["genre"].strip().lower(), json.dumps(f["moods"]), f["energy"], int(f["sure"]), time.time()) for (a, t), f in facts.items()])
+                    (a, t, f["genre"].strip().lower().removesuffix(" music"), json.dumps(f["moods"]), f["energy"], int(f["sure"]), time.time()) for (a, t), f in facts.items()])
             left = [r for r in left if r not in facts]
             progress(whole - len(left), whole)
             time.sleep(rest)        # speech and answers come first
@@ -129,7 +129,7 @@ def profile(listener="local01"):
     genres, moods, artists = Counter(), Counter(), Counter()
     for r in rows:
         w = weight(r)
-        genres[r["genre"]] += w
+        genres[r["genre"].removesuffix(" music")] += w
         artists[lead(r["artist"])] += w
         for m in r["moods"]:
             moods[m] += w

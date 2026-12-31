@@ -54,7 +54,7 @@ export function Home() {
   return <div class={'page home ' + (talking ? 'talking' : '')}>
     <div class="hello enter"><h2>{greeting()}{m.name ? ', ' + m.name : ''}</h2><p class="dim">{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>
     <button type="button" class="orb" data-orb aria-label="Talk to Jarvis" onClick={() => act('record')} />
-    <div class="now" data-now><h1 aria-live="polite">{s.title}</h1>{(!talking || s.line.startsWith('“')) && <p class="text">{s.line}</p>}</div>
+    <div class="now" data-now><h1 aria-live="polite">{talking && steps.value[talk.value.chat] ? 'One moment' : s.title}</h1>{(!talking || s.line.startsWith('“')) && <p class="text">{s.line}</p>}</div>
     {talking && <><Talk /><div class="both"><IconButton icon="out" label="Open under Conversations" onClick={() => show(talk.value.chat)} /><IconButton icon="plus" label="New conversation" onClick={() => { talk.value = { chat: '', messages: [] }; call('app.fresh').catch(complain) }} /></div></>}
     <aside class="l enter" style="--i:2"><h3>This PC</h3>
       <div class="fact">Model<b class="cut" style="max-width:130px" title={s.model}>{s.chatOn ? s.model.split(/[-_ ]Q\d/i)[0] || 'None' : 'Off'}</b></div>
