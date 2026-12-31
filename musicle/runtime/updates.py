@@ -1,0 +1,161 @@
+"""Versions, backups, updates and the way back.
+
+An update is a Jarvis setup file with its .sha256 beside it, from a folder or from an address the owner entered.
+There is no built-in update address, because no release server exists yet. Before anything is replaced the app's own
+files and all personal data are copied, and any copy can be put back.
+"""
+from pathlib import Path
+import hashlib
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+import time
+import requests
+import components
+from assets import HOME, PACKAGED
+from rpc import Problem, method
+
+VERSION = "2.0.0"
+APP = Path(__file__).resolve().parents[1]
+BACKUPS = HOME.parent / "backups"
+SOURCE = HOME / "update-source.json"
+KEEP = 5
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json")
+NOTES = [
+    dict(version="2.0.0", title="A new Jarvis", items=[
+        "A launcher that checks this PC, recommends a model and installs everything with real progress",
+        "A new interface with a command centre, conversations, memory, models, music and system pages",
+        "Conversations with long written answers, code, files, pictures and search",
+        "He starts speaking after the first sentence instead of the last",
+        "Models can be found, added, measured, updated and removed in the app",
+        "Backups, repair and a way back to an earlier version"]),
+    dict(version="0.3.1", title="Musicle with Jarvis", items=["Clearer English pronunciation", "Local model switches", "One setup file for Windows"]),
+]
+
+
+def number(version):
+    return tuple(int(n) for n in re.findall(r"\d+", version)[:3])
+
+
+def copy_database(source, target):
+    """SQLite's own copy, which is right even while Jarvis is writing."""
+    old, new = sqlite3.connect(source), sqlite3.connect(target)
+    try:
+        old.backup(new)
+    finally:
+        old.close()
+        new.close()
+
+
+def back_up(why, app=True):
+    name = time.strftime("%Y-%m-%d %H-%M-%S")
+    folder, n = BACKUPS / name, 1
+    while folder.exists():
+        n += 1
+        folder = BACKUPS / f"{name} {n}"
+    data = folder / "data"
+    data.mkdir(parents=True)
+    count = 0
+    for pattern in PERSONAL:
+        for path in HOME.glob(pattern):
+            target = data / path.relative_to(HOME)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copy_database(path, target) if path.suffix == ".sqlite" else shutil.copy2(path, target)
+            count += 1
+    if app:
+        shutil.copytree(APP, folder / "app", ignore=shutil.ignore_patterns("__pycache__", "node_modules", "tests"))
+    components.write(folder / "about.json", dict(version=VERSION, why=why, at=time.time(), files=count, app=app))
+    for old in sorted(p for p in BACKUPS.iterdir() if (p / "about.json").exists())[:-KEEP]:
+        shutil.rmtree(old, ignore_errors=True)
+    return folder.name
+
+
+class Updates:
+    def __init__(self, emit, closing=lambda: None):
+        """closing() asks a running Jarvis to leave before files are replaced."""
+        self.emit, self.closing = emit, closing
+
+    @method
+    def about(self):
+        rows = []
+        for folder in sorted(BACKUPS.iterdir(), reverse=True) if BACKUPS.is_dir() else []:
+            try:
+                about = json.loads((folder / "about.json").read_text(encoding="utf8"))
+            except (OSError, ValueError):
+                continue
+            rows.append(dict(about, name=folder.name, size=sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())))
+        try:
+            source = json.loads(SOURCE.read_text(encoding="utf8"))["address"]
+        except (OSError, ValueError, KeyError):
+            source = ""
+        return dict(version=VERSION, packaged=PACKAGED, notes=NOTES, backups=rows, source=source)
+
+    @method
+    def source(self, address=""):
+        address = address.strip()
+        if address and not address.startswith("https://"):
+            raise Problem("Use an address that starts with https://")
+        components.write(SOURCE, dict(address=address)) if address else SOURCE.unlink(missing_ok=True)
+        return True
+
+    @method
+    def check(self):
+        """The address answers with {version, url, sha256, notes}."""
+        address = self.about()["source"]
+        if not address:
+            return dict(state="none")
+        r = requests.get(address, timeout=12)
+        r.raise_for_status()
+        try:
+            found = r.json()
+            fresh = number(found["version"]) > number(VERSION)
+            if not re.fullmatch(r"[0-9a-fA-F]{64}", found["sha256"]) or not found["url"].startswith("https://"):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            raise Problem("That address does not describe a Jarvis release.")
+        return dict(state="new" if fresh else "latest", version=found["version"], url=found["url"], sha256=found["sha256"], notes=str(found.get("notes", ""))[:2000])
+
+    @method
+    def back_up(self):
+        return back_up("Made by you")
+
+    @method
+    def install_file(self, path, sha256=""):
+        """Checks a setup file, makes a backup and starts it. Only the owner picks the file."""
+        file = Path(path)
+        if not file.is_file() or file.suffix.lower() != ".exe":
+            raise Problem("Choose a Jarvis setup file.")
+        beside = file.with_name(file.name + ".sha256")
+        if not sha256:
+            if not beside.exists():
+                raise Problem("The checksum file is missing.", f"Put {beside.name} next to the setup file.")
+            sha256 = beside.read_text(encoding="utf8", errors="replace").split()[0]
+        with file.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest().lower() != sha256.lower():
+                raise Problem("This setup file is damaged or was changed.", "Get it again from where it came from.")
+        name = back_up("Before an update")
+        self.closing()
+        subprocess.Popen([str(file)], creationflags=subprocess.DETACHED_PROCESS)
+        return dict(backup=name)
+
+    @method
+    def restore(self, name, app=False):
+        """Puts personal data back, and with app=True the program files as well. The present state is saved first."""
+        folder = (BACKUPS / name).resolve()
+        if folder.parent != BACKUPS.resolve() or not (folder / "about.json").exists():
+            raise Problem("That backup is gone.")
+        self.closing()
+        saved = back_up("Before going back")
+        data = folder / "data"
+        for path in data.rglob("*"):
+            if path.is_file():
+                target = HOME / path.relative_to(data)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                copy_database(path, target) if path.suffix == ".sqlite" else shutil.copy2(path, target)
+        if app and (folder / "app").is_dir():
+            if not PACKAGED:
+                raise Problem("Personal data is back. The program files were left alone.", "This is a developer copy, its files belong to Git.")
+            shutil.copytree(folder / "app", APP, dirs_exist_ok=True)
+        return dict(backup=saved)

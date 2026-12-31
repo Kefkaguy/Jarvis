@@ -1,0 +1,89 @@
+import { effect } from '@preact/signals'
+import { render } from 'preact'
+import { useEffect, useState } from 'preact/hooks'
+import { call, connect, on } from './bridge'
+import { Core } from './core'
+import css from './style.css'
+import { act, copy, go, install, live, loadHeads, loadParts, loadPrefs, memory, page, palette, prefs, quiet, show } from './store'
+import { asked, Dialogs, Icon, IconButton, Over, Toasts } from './ui'
+import { WindowBar } from './window'
+import { Home } from './pages/home'
+import { Chat } from './pages/chat'
+import { Memory } from './pages/memory'
+import { Importer, Music, Player, Queue } from './pages/music'
+import { Models } from './pages/models'
+import { System } from './pages/system'
+import { Settings } from './pages/settings'
+import { setup, Welcome } from './pages/setup'
+import { signal } from '@preact/signals'
+
+const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['memory', 'Memory', 'memory', Memory], ['music', 'Music', 'music', Music], ['models', 'Models', 'models', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
+const paths = signal<any>(null)
+on('paths', p => { paths.value = p?.paths?.length ? p : null })
+
+function Palette() {
+  const [query, find] = useState(''), [at, move] = useState(0)
+  if (!palette.value) return null
+  const close = () => { palette.value = false; find(''); move(0) }
+  const all: [string, string, () => void, string?][] = [...PAGES.map(([k, n, i], x) => [n, i, () => go(k), 'Ctrl ' + (x + 1)] as any), ['New conversation', 'plus', () => show(null), 'Ctrl N'], [live.value.wake === 'off' ? 'Switch microphone on' : 'Switch microphone off', 'mic', () => act('mute'), 'Ctrl M'],
+    ['Talk to Jarvis', 'speak', () => act('record')], ['New mood', 'bolt', () => act('reset')], ['Verify and repair', 'check', () => call('app.launcher')]]
+  const q = query.trim().toLowerCase(), found = all.filter(a => a[0].toLowerCase().includes(q)), rows = q ? [...found, [`Ask Jarvis “${query.trim()}”`, 'send', () => { go('home'); call('app.submit', { text: query.trim() }) }] as any] : found, i = Math.min(at, rows.length - 1)
+  const run = (row: any) => { close(); row[2]() }
+  return <Over close={close} class="palette" label="Search"><input value={query} placeholder="Go to, or ask Jarvis" aria-label="Search" onInput={e => { find(e.currentTarget.value); move(0) }} onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); move((i + 1) % rows.length) } if (e.key === 'ArrowUp') { e.preventDefault(); move((i - 1 + rows.length) % rows.length) } if (e.key === 'Enter') run(rows[i]) }} />
+    <div class="opts" role="listbox">{rows.map((r: any, k: number) => <button type="button" role="option" aria-selected={k === i} key={r[0]} onMouseMove={() => move(k)} onClick={() => run(r)}><Icon name={r[1]} />{r[0]}{r[3] && <kbd>{r[3]}</kbd>}</button>)}</div></Over>
+}
+const Found = () => { const p = paths.value; return p && <div class="drawer" style="width:440px"><div class="row" style="margin-bottom:6px"><h2 class="grow">{p.exact ? 'Found' : 'Closest names'}</h2><IconButton icon="x" label="Close" onClick={() => paths.value = null} /></div><p class="dim" style="font-size:13px;margin-bottom:12px">{p.copied ? 'The path is on the clipboard.' : 'Choose one to copy its path, or say “copy the second one”.'}{p.partial ? ' Not every folder could be searched.' : ''}</p>{p.paths.map((path: string, i: number) => <button type="button" class="song" key={path} onClick={() => copy(path, 'Path copied')}><span class="mono dim" style="width:16px">{i + 1}</span><span class="grow" style="overflow-wrap:anywhere">{path}</span></button>)}</div> }
+
+let core: Core
+function place() {
+  const w = innerWidth, h = innerHeight, rail = w <= 1100 ? 64 : 204, welcome = !!setup.value, home = page.value === 'home' && !welcome, track = !!live.value.track
+  const x = welcome ? w * .235 : home ? rail + (w - rail) / 2 : rail > 100 ? 36 : 32, y = welcome ? h * .47 : home ? h * (track ? .355 : .385) : 46, size = welcome ? Math.min(w * .19, h * .27) : home ? Math.min((w - rail) * .235, h * (track ? .2 : .235)) : 15
+  core.place = { x, y, size }
+  document.body.style.setProperty('--cx', x + 'px'); document.body.style.setProperty('--cy', y + 'px')
+  document.getElementById('backdrop')!.style.opacity = home || welcome ? '1' : '.55'
+  requestAnimationFrame(() => {
+    const orb = document.querySelector<HTMLElement>('[data-orb]'), now = document.querySelector<HTMLElement>('[data-now]')
+    if (orb) Object.assign(orb.style, { left: x - rail - size + 'px', top: y - size + 'px', width: size * 2 + 'px', height: size * 2 + 'px' })
+    if (now) now.style.top = y + size * 1.28 + 'px'
+  })
+}
+function App() {
+  const s = live.value, Page = PAGES.find(p => p[0] === page.value)![3], busy = install.value?.busy
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (setup.value) return
+      if (e.key === 'Escape' && !asked() && !palette.value) { if (paths.value) paths.value = null; else go('home') }
+      if (!e.ctrlKey || e.altKey) return
+      const n = '1234567'.indexOf(e.key), k = e.code
+      if (n >= 0) { e.preventDefault(); go(PAGES[n][0]) }
+      if (k === 'KeyK') { e.preventDefault(); palette.value = !palette.value }
+      if (k === 'KeyN') { e.preventDefault(); show(null) }
+      if (k === 'KeyM') { e.preventDefault(); act('mute') }
+    }
+    addEventListener('keydown', keys); return () => removeEventListener('keydown', keys)
+  }, [])
+  if (setup.value) return <><WindowBar /><Welcome /><Toasts /></>
+  return <div class={`shell ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
+    <div class="rail"><div class="brand"><span>Jarvis</span></div>
+      {PAGES.slice(0, 6).map(([k, n, i]) => <button type="button" class="nav" key={k} title={n} aria-current={page.value === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={i} /><span class="word">{n}</span>{k === 'models' && busy && <span class="count mono ion">{Math.floor(100 * install.value!.progress)}%</span>}</button>)}
+      <div class="foot"><button type="button" class={'mic ' + s.wake} title={s.wake === 'off' ? 'Listen for Jarvis' : 'Stop listening'} onClick={() => act('mute')}><i /><span class="word">{{ on: 'Microphone on', starting: 'Starting', off: 'Microphone off' }[s.wake]}</span></button>
+        <button type="button" class="nav" title="Settings" aria-current={page.value === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="settings" /><span class="word">Settings</span></button></div></div>
+    <main style="position:relative;min-width:0" key={page.value}><Page /></main>
+    <div style="position:absolute;left:var(--rail);right:0;bottom:0;top:0;pointer-events:none"><div style="display:contents"><div style="pointer-events:auto"><Player /></div><div style="pointer-events:auto"><Queue /><Found /></div></div></div>
+    <Importer /><Dialogs /><Palette /><Toasts /></div>
+}
+
+connect(() => {
+  const style = document.createElement('style'); style.textContent = css; document.head.append(style)
+  document.body.innerHTML = '<div id="backdrop"></div><canvas id="core"></canvas><div id="root"></div><div class="reveal"></div>'
+  core = new Core(document.querySelector('canvas')!)
+  ;(window as any).__core = core
+  effect(place)
+  effect(() => { const s = live.value; core.phase = s.phase; core.progress = s.progress; core.suspended = !!s.suspended; if (s.bands?.length) core.bands.set(s.bands); else core.bands.fill(0) })
+  effect(() => core.setLight(prefs.value.core === 'light'))
+  addEventListener('resize', place)
+  document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('.text,.md,input,textarea')) e.preventDefault() })
+  render(<App />, document.getElementById('root')!)
+  loadPrefs(); loadParts(); loadHeads(); act('ready')
+  void memory
+})
