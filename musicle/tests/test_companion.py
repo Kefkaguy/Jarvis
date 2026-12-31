@@ -192,7 +192,7 @@ class Memory(Temporary):
         self.enterContext(patch.object(conversation.localai, "HOME", self.base))
         (self.base / conversation.localai.MODEL).touch()
 
-    def test_server_arguments_rebalance_after_idle(self):
+    def test_the_model_rests_and_makes_room_for_games(self):
         model = dict(layers=32, size=5500 * 2**20, path="local.gguf", eyes="", experts=0)
         online = Mock(ok=True)
         online.json.return_value = dict(data=[dict(id="front")])
@@ -200,38 +200,36 @@ class Memory(Temporary):
         proc = Mock(pid=1234)
         proc.poll.return_value = None
         with patch.object(conversation, "HOME", self.base), patch.object(conversation, "process_birth", return_value=77), \
-                patch.object(conversation.localai, "current", return_value=model), \
-                patch.object(conversation, "free_vram", return_value=13000), \
-                patch.object(conversation.local, "get", side_effect=[offline, offline, online] * 3), \
+                patch.object(conversation.localai, "current", return_value=model), patch.object(conversation, "asleep", return_value=True), \
+                patch.object(conversation, "free_vram", return_value=13000) as free, \
+                patch.object(conversation.local, "get", side_effect=[offline, offline, online] * 2), \
                 patch.object(conversation.subprocess, "Popen", return_value=proc) as launch, \
                 patch.object(conversation, "stop_server") as stop, patch.object(conversation.time, "sleep"):
-            for idle, expected in [(False, 33), (True, 16), (False, 33)]:
-                conversation.boot(idle=idle)
-                args = launch.call_args.args[0]
-                self.assertEqual(args[args.index("-ngl") + 1], str(expected))
-                self.assertNotIn("--sleep-idle-seconds", args)
-                self.assertEqual(conversation.placement()["idle"], idle)
-            self.assertEqual(stop.call_count, 2)
+            conversation.boot()
+            args = launch.call_args.args[0]
+            self.assertEqual(args[args.index("-ngl") + 1], "33")
+            self.assertEqual(args[args.index("--sleep-idle-seconds") + 1], str(conversation.memory.seconds()))
+            self.assertIn("--cache-ram", args)
+            free.return_value = 5000        # a game took the card while he rested
+            conversation.boot()
+            stop.assert_called_once_with(1234)
+            self.assertLess(int(launch.call_args.args[0][launch.call_args.args[0].index("-ngl") + 1]), 20)
 
-    def test_placement_and_serialization(self):
+    def test_memory_setting(self):
+        import memory
+        with patch.object(memory, "FILE", self.base / "memory.json"):
+            self.assertEqual(memory.mode(), "balanced")
+            memory.choose("light")
+            self.assertEqual(memory.seconds(), 40)
+            with self.assertRaises(ValueError):
+                memory.choose("endless")
+
+    def test_layers_follow_the_free_memory(self):
         model = dict(layers=32, size=5500 * 2**20, eyes="eyes")
         with patch.object(conversation, "free_vram", return_value=14000):
             self.assertEqual(conversation.layers_that_fit(model), 33)
-            self.assertEqual(conversation.layers_that_fit(model, True), 16)
         with patch.object(conversation, "free_vram", return_value=4000):
-            self.assertLess(conversation.layers_that_fit(model, True), 16)
-        with patch.object(conversation, "HOME", self.base), patch.object(conversation, "boot") as boot, \
-                patch.object(conversation.localai, "current", return_value=model):
-            note = dict(pid=os.getpid(), birth=conversation.process_birth(os.getpid()), layers=33, idle=False)
-            (self.base / "front.json").write_text(json.dumps(note))
-            with conversation.session():
-                conversation.idle_split()
-            conversation.idle_split()
-            boot.assert_not_called()
-            then = time.time() - 601
-            os.utime(self.base / "front.used", (then, then))
-            conversation.idle_split()
-            boot.assert_called_once_with(idle=True)
+            self.assertLess(conversation.layers_that_fit(model), 16)
 
     def test_rust_usual_and_explicit_preference(self):
         exe = assistant.HOME.parent / "target/release/brain.exe"

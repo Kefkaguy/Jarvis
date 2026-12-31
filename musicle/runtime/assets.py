@@ -14,9 +14,9 @@ if PACKAGED:
 K = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
 MODEL = "Qwen3.5-9B-Q4_K_M.gguf"
 EYES = "Qwen3.5-9B-mmproj-F16.gguf"  # lets the same model look at the screen
-POINTER = "Holo-3.1-0.8B.Q8_0.gguf"  # finds buttons without words
-POINTER_EYES = "Holo-3.1-0.8B.mmproj-f16.gguf"
-HOLO = "https://huggingface.co/mradermacher/Holo-3.1-0.8B-GGUF/resolve/main/"
+POINTER = "UI-Venus-1.5-2B.Q4_K_M.gguf"  # finds buttons without words
+POINTER_EYES = "UI-Venus-1.5-2B.mmproj-Q8_0.gguf"
+VENUS = "https://huggingface.co/mradermacher/UI-Venus-1.5-2B-GGUF/resolve/bce3aba5c3c00c260c690092a0cbb60ab8a8df4c/"
 if __name__ == "__main__":
     HOME.mkdir(parents=True, exist_ok=True)
     for name, base, digest in [
@@ -40,8 +40,8 @@ if __name__ == "__main__":
             "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/mmproj-F16.gguf",
             "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
         ),
-        (POINTER, HOLO, "54b3f4e1c14338e30e2f1e5519013f1f482d414a1df20d53db665720a8494b5b"),
-        (POINTER_EYES, HOLO, "e1df4bc8a7b5f560c22ecdd1d0f3ba78ade62fb37c965b4020b805df1a5231c7"),
+        (POINTER, VENUS + POINTER, "2a149b156108ab40d57fd70180588dc9124d63371c4c3b8e89a58b4af693bcb6"),
+        (POINTER_EYES, VENUS + POINTER_EYES, "c266b29e6bcb099390175161d5fc4b83db3950a3bd62c0276ea384e316545aeb"),
     ]:
         if "--voices-only" in sys.argv and name.endswith(".gguf"):
             continue

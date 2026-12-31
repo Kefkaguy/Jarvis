@@ -59,6 +59,23 @@ def remember(listener, t, vote):
         )
 
 
+TABLES = ("library", "public_lists", "public_entries", "votes", "seeds", "history_taste", "from_accounts", "track_facts", "artist_genres")
+
+
+def size():
+    with db() as c:
+        return dict(songs=c.execute("select count(*) from library").fetchone()[0], lists=c.execute("select count(*) from public_lists").fetchone()[0])
+
+
+def wipe():
+    """The whole music section, as on the first day."""
+    with db() as c:
+        there = {r[0] for r in c.execute("select name from sqlite_master where type='table'")}
+        for t in TABLES:
+            if t in there:
+                c.execute(f"delete from {t}")
+
+
 def preferences(listener):
     with db() as c:
         return [

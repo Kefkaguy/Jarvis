@@ -192,11 +192,11 @@ def catalogue(engine="cuda"):
                                      ("hey_jarvis_v0.1", 1271370, "94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb"))],
                   marks=(wake / "keywords.txt", wake / "encoder"), step="wake", test="wake", after=("libraries",),
                   licence="Apache 2.0, wake models CC BY-NC-SA 4.0", personal=True, space=19_000_000),
-        Component("pointer", "Holo 3.1 0.8B", "Vision", "Finds icons and buttons that have no words on them", "Q8_0",
-                  hub("mradermacher/Holo-3.1-0.8B-GGUF", "main", [
-                      (POINTER, 1082016800, "54b3f4e1c14338e30e2f1e5519013f1f482d414a1df20d53db665720a8494b5b"),
-                      (POINTER_EYES, 204987776, "e1df4bc8a7b5f560c22ecdd1d0f3ba78ade62fb37c965b4020b805df1a5231c7")], HOME),
-                  required=False, after=("engine",), licence="Apache 2.0", needs="1.6 GB of video memory while in use"),
+        Component("pointer", "UI-Venus 1.5 2B", "Vision", "Finds icons and buttons that have no words on them", "Q4_K_M",
+                  hub("mradermacher/UI-Venus-1.5-2B-GGUF", "bce3aba5c3c00c260c690092a0cbb60ab8a8df4c", [
+                      (POINTER, 1282440864, "2a149b156108ab40d57fd70180588dc9124d63371c4c3b8e89a58b4af693bcb6"),
+                      (POINTER_EYES, 445053344, "c266b29e6bcb099390175161d5fc4b83db3950a3bd62c0276ea384e316545aeb")], HOME),
+                  required=False, after=("engine",), licence="Apache 2.0", needs="2.4 GB of video memory while in use"),
         Component("embeddings", "Multilingual E5", "Memory and music", "Compares meanings, used to match music to a request", "small",
                   hub("intfloat/multilingual-e5-small", "614241f622f53c4eeff9890bdc4f31cfecc418b3", [
                       ("config.json", 655, "60a2a84020f1d74cc53ea9e8c4e91cf4af6c2b68"),

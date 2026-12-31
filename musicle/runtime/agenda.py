@@ -42,6 +42,7 @@ class Agenda:
         self.lock = threading.RLock()
         self.db = sqlite3.connect(DB, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self.taken = [], [], []
         self.db.executescript("""
             pragma journal_mode=wal;
             create table if not exists events(id integer primary key autoincrement, title text not null, day text not null, start integer, minutes integer not null default 60,
@@ -193,6 +194,47 @@ class Agenda:
         self.changed()
         return True
 
+    def clear(self, what="everything", first=None, last=None):
+        """Empties a day, a stretch of days or all of it. Everything taken away is kept in mind once, so it can be brought back."""
+        events, gone, tasks = [], [], []
+        if what != "to-do list":
+            if first is None:
+                events = [e for e in self.rows("select * from events") if what != "the plan Jarvis made" or e["planned"]]
+            else:
+                for e in self.between(first, last or first):
+                    if what == "the plan Jarvis made" and not e["planned"] or what == "real appointments" and e["planned"]:
+                        continue
+                    if e["repeat"] == "none":
+                        events.append({k: v for k, v in e.items() if k != "on"})
+                    else:
+                        gone.append((e["id"], e["on"]))
+        if what in ("to-do list", "everything") and (first is None or what == "to-do list"):
+            tasks = self.open_tasks()
+        if not (events or gone or tasks):
+            return 0
+        for e in events:
+            self.write("delete from events where id=?", e["id"])
+        for one in gone:
+            self.write("insert or ignore into skipped values(?,?)", *one)
+        for t in tasks:
+            self.write("delete from tasks where id=?", t["id"])
+        self.taken = events, gone, tasks
+        self.changed()
+        return len(events) + len(gone) + len(tasks)
+
+    @method
+    def undo(self):
+        """Brings back what was cleared last."""
+        events, gone, tasks = self.taken
+        self.taken = [], [], []
+        for table, rows in (("events", events), ("tasks", tasks)):
+            for r in rows:
+                self.write(f"insert or ignore into {table}({','.join(r)}) values({','.join('?' * len(r))})", *r.values())
+        for one in gone:
+            self.write("delete from skipped where event=? and day=?", *one)
+        self.changed()
+        return len(events) + len(gone) + len(tasks)
+
     @method
     def clear_plan(self, day):
         self.write("delete from events where planned=1 and day=?", day_of(day).isoformat())
@@ -289,7 +331,7 @@ class Agenda:
         now = datetime.now()
         rows, seen = [], set()
         for e in self.between(now.date(), now.date() + timedelta(45)):
-            if e["id"] not in seen and not e["planned"]:
+            if e["id"] not in seen and (not e["planned"] or e["on"] == now.date().isoformat()):
                 seen.add(e["id"])
                 rows.append(e)
         tasks = self.open_tasks()[:20]
@@ -306,7 +348,26 @@ class Agenda:
                 line, fact = words.problem(p), p.message
             told.append(line)
             did.append(fact)
-        return dict(reply=words.together(told), did="; ".join(did)[:700], steps=[s["op"] for s in steps], follow=len(steps) == 1 and steps[0]["op"] == "plan")
+        return dict(reply=words.together(told), did="; ".join(did)[:700], steps=[s["op"] for s in steps], card=self.card(steps, now, words.ru), follow=len(steps) == 1 and steps[0]["op"] == "plan")
+
+    @staticmethod
+    def card(steps, now, russian):
+        """The days that were talked about, to look at and to change by hand."""
+        days, week, ops = [], False, {s["op"] for s in steps}
+        for s in steps:
+            if s["op"] in ("when", "undo", "done", "free") or "day" not in s:
+                continue
+            try:
+                days.append(now.date() if s["day"]["day"] == "not_said" else which_day(s["day"], now, minutes_of(s.get("time") or "") if s.get("time") else None))
+            except Problem:
+                continue
+            week = week or "week" in s["day"]["day"] or s["op"] == "show" and s["day"]["day"] == "not_said" and s["length"] != "day"
+        if not days and not ops & {"undo"}:
+            return None
+        first = min(days, default=now.date())
+        last = max(max(days, default=first), first + timedelta(6) if week else first)
+        say = [] if "plan" not in ops else ["Сделай легче", "Начать на час позже", "Удали этот план"] if russian else ["Make it lighter", "Start an hour later", "Delete this plan"]
+        return dict(type="calendar", first=first.isoformat(), last=min(last, first + timedelta(13)).isoformat(), title="", say=say)
 
     def step(self, s, events, tasks, words, said, request):
         op, now = s["op"], words.now
@@ -354,6 +415,16 @@ class Agenda:
                 return words.finished(events[s["id"]]["title"], len(tasks)), "done: " + events[s["id"]]["title"]
             self.tick(tasks[s["id"]]["id"])
             return words.finished(tasks[s["id"]]["title"], len(tasks) - 1), "done: " + tasks[s["id"]]["title"]
+        if op == "clear":
+            day, whole = s["day"]["day"], s["day"]["day"] == "not_said"
+            first = None if whole else which_day(s["day"], now)
+            last = first and first + timedelta(6 - first.weekday() if "week" in day else 0)
+            what = s["what"] if s["says_only"] or s["what"] == "to-do list" else "everything"
+            n = self.clear(what, first, last)
+            return words.cleared(n, what, first, "week" in day), f"cleared {n} things: {what}, {first or 'all days'}. It can be brought back once"
+        if op == "undo":
+            n = self.undo()
+            return words.back(n), f"brought back {n} things"
         if op == "when":
             return words.when(which_day(s["day"], now)), "told them the day"
         first = which_day(s["day"], now) if s["day"]["day"] != "not_said" else now.date()
@@ -465,6 +536,16 @@ class Words:
         when = " " + self.day(day) if day else ""
         return f"Убрал, сэр: {title}{when}." if self.ru else f"{title[:1].upper() + title[1:]}{when} is off, sir."
 
+    def cleared(self, n, what, day, week):
+        when = "" if day is None else (" на этой неделе" if self.ru else " this week") if week else " " + self.day(day)
+        if not n:
+            return f"Там и так пусто, сэр{when}." if self.ru else f"There was nothing to delete{when}, sir."
+        name = {"to-do list": ("Список дел пуст", "The to-do list is empty")}.get(what, ("Календарь очищен", "All clear"))
+        return f"{name[0]}{when}, сэр. Удалено: {n}. Скажите «верни», если это ошибка." if self.ru else f"{name[1]}{when}, sir. {n} {'thing' if n == 1 else 'things'} deleted. Say undo if that was a mistake."
+
+    def back(self, n):
+        return (f"Вернул, сэр: {n}." if n else "Возвращать нечего, сэр.") if self.ru else (f"Back again, sir, {'all ' + str(n) if n > 1 else 'it'}." if n else "There is nothing to bring back, sir.")
+
     def finished(self, title, left):
         if self.ru:
             return f"Отлично, сэр. {title}: вычеркнуто." + (f" Осталось дел: {left}." if left else " Список пуст.")
@@ -531,7 +612,11 @@ event: something that happens at a time or on a day, also "remind me at six to�
   says_every: whether they say that it repeats, such as every, each or daily. Only then repeat counts. minutes: as said, or what is usual for it. place: only if said.
 todo: work to be done, not something that happens: always when they say list, to-do, task or due, need to finish or get something done by a day, or name no time. day is then when it is due.
 change: move, rename or lengthen something that is in events or to_do. Leave what stays the same empty, 0 or not_said.
-remove: cancel. only_once: just this time.   done: something in events or to_do is finished.
+clear: delete, cancel or forget all of it, such as all plans for today, everything this week, my whole calendar, the to-do list. says_only: whether they use a word like only
+  or just to spare the rest. what: everything, also for "my plans", the to-do list when they name it, the others only with such a word. day: when they do not name one, the day that conversation is about, such as today after a plan for today.
+  not_said only when they really mean the whole calendar with all its days. Never plan when they want things gone.
+undo: bring back what was just cleared or deleted.
+remove: cancel one particular thing. only_once: just this time.   done: something in events or to_do is finished.
 show: they ask what is on. length: day, week or month.   free: they ask when they have time.
 when: they ask which date or weekday a day is, or how long it is until it, not what is on.
 plan: they want a day planned, organised or replanned. day is that day, not_said means today.
@@ -552,7 +637,8 @@ def step_schema(events, tasks):
     kinds = [one("event", title=TEXT(80, 2), day=day, time=at, time_of_day=say("not_said", "morning", "afternoon", "evening"), minutes=minutes, says_every=dict(type="boolean"),
                  repeat=say(*REPEATS), place=TEXT(60)),
              one("todo", title=TEXT(100, 2), day=day, minutes=minutes), one("show", day=day, length=say("day", "week", "month")),
-             one("free", day=day, length=say("day", "week")), one("plan", day=day), one("when", day=day)]
+             one("free", day=day, length=say("day", "week")), one("plan", day=day), one("when", day=day),
+             one("clear", says_only=dict(type="boolean"), what=say("everything", "the plan Jarvis made", "real appointments", "to-do list"), day=day), one("undo")]
     if ids := events + tasks:       # only what is really there can be meant
         kinds += [one("change", id=say(*ids), title=TEXT(80), day=day, time=at, minutes=minutes), one("remove", id=say(*ids), only_once=dict(type="boolean")), one("done", id=say(*ids))]
     return dict(type="object", additionalProperties=False, required=["understood", "steps"], properties=dict(understood=TEXT(160, 4), steps=dict(type="array", minItems=1, maxItems=5, items=dict(anyOf=kinds))))

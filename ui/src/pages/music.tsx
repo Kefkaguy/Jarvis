@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { call, on } from '../bridge'
 import { clock } from '../format'
 import { act, live, loadTaste, memory, taste } from '../store'
-import { Button, complain, Empty, Icon, IconButton, Over, Range, Segments, Switch, toast } from '../ui'
+import { ask, Button, complain, Empty, Icon, IconButton, Over, Range, Segments, Switch, toast } from '../ui'
 
 interface Catalogue { key: string; rows: [string, string, boolean][]; groups: [string, string][]; total: number; version: number }
 const catalogue = signal<Catalogue | null>(null), queue = signal(false), importing = signal(''), importer = signal(false), connecting = signal<'' | 'spotify' | 'youtube'>('')
@@ -72,7 +72,7 @@ export function Music() {
   const groups: [string, string][] = [['all', 'Everything'], ['favorites', 'Favourites'], ...(c?.groups ?? []).map(g => [String(g[0]), g[1]] as [string, string])]
   const q = query.toLowerCase(), rows = (c?.key !== 'queue' ? c?.rows ?? [] : []).map((r, i) => [r, i] as const).filter(([r]) => !q || (r[0] + ' ' + r[1]).toLowerCase().includes(q))
   return <div class="page"><div class="scroll" style={s.track ? 'padding-bottom:110px' : ''} onScroll={e => { const t = e.currentTarget; if (t.scrollHeight - t.scrollTop - t.clientHeight < 400 && limit < rows.length) more(limit + 80) }}><div class="sheet">
-    <div class="head enter"><div class="grow"><h1>Music</h1><p>Ask for a song, a mood or a game. Your library helps him choose.</p></div><Button icon="bolt" onClick={() => act('reset').then(() => toast('Fresh start', 'Mood and filters are cleared.'))}>New mood</Button><Button kind="main" icon="plus" onClick={() => importer.value = true}>Add playlists</Button></div>
+    <div class="head enter"><div class="grow"><h1>Music</h1><p>Ask for a song, a mood or a game. Your library helps him choose.</p></div><IconButton icon="trash" label="Start from scratch" onClick={() => call('app.music_size').then(n => ask({ title: 'Start from scratch?', text: `${n.songs} songs, ${n.lists} playlists, favourites, listening counts and everything he learned about your taste are deleted. A backup is made first, so it can be brought back under Settings, Updates.`, yes: 'Delete everything', done: () => call('app.music_wipe').then(() => { toast('A clean slate', 'Add playlists or a data export to begin again.'); act('library'); loadTaste() }).catch(complain) })).catch(complain)} /><Button icon="bolt" onClick={() => act('reset').then(() => toast('Fresh start', 'Mood and filters are cleared.'))}>New mood</Button><Button kind="main" icon="plus" onClick={() => importer.value = true}>Add playlists</Button></div>
     <Taste />
     <div class="pair enter" style="--i:2"><nav aria-label="Library">{groups.map(([key, name]) => <button type="button" key={key} class="cut" aria-current={c?.key === key} onClick={() => { more(80); act('catalog', key) }}>{name}</button>)}
       <div style="height:18px" /><span class="dim" style="padding:0 12px 6px;font-size:12.5px">Connect</span><button type="button" onClick={() => connecting.value = 'spotify'}>Spotify</button><button type="button" onClick={() => connecting.value = 'youtube'}>YouTube</button><button type="button" onClick={() => act('file')}>From a file</button></nav>

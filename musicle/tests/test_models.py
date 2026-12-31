@@ -81,9 +81,6 @@ class LocalModels(unittest.TestCase):
         self.assertEqual(localai.current()["path"], str(self.data / localai.MODEL))
         with self.assertRaisesRegex(ValueError, "Chat is off"):
             conversation.boot()
-        with patch.object(conversation, "boot") as boot:
-            conversation.idle_split()
-            boot.assert_not_called()
 
     def test_switch_and_rollback(self):
         self.assertFalse(localai.enabled())

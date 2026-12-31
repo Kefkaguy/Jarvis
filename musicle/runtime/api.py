@@ -45,16 +45,10 @@ async def lifespan(app):
         if "artist" not in {r[1] for r in db.execute("pragma table_info(judgments)")}:
             db.execute("alter table judgments add column artist text default ''")
 
-    def prepare_music():
-        """Hearing and speaking are ready at once, matching music a few seconds later."""
-        catalog()
-        query(dict(desired="music", avoid=[]))
-
-    later = threading.Timer(15, prepare_music)      # after the voice and hearing have had the processor to themselves
-    later.daemon = True
-    later.start()
+    # Matching music by meaning is only used by other programs through this service, so it loads with their first request.
+    import hearing
+    threading.Thread(target=hearing.tidy, daemon=True).start()
     yield
-    later.cancel()
     sessions.clear()
 
 

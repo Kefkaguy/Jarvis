@@ -12,10 +12,12 @@ from functools import lru_cache
 import io
 import re
 import threading
+import time
 import wave
 import numpy as np
 import accents
 import ears
+import memory
 from assets import HOME
 
 FOLDER = HOME / "hearing"
@@ -26,6 +28,7 @@ REPOS = dict(russian=("istupakov/gigaam-v3-onnx", "7f6d12bba540bd0b3bb1c198ad18d
 _pool = ThreadPoolExecutor(2, thread_name_prefix="hearing")
 _large = ThreadPoolExecutor(1, thread_name_prefix="ears")
 _accents = ThreadPoolExecutor(1, thread_name_prefix="accents")
+_used = time.monotonic()
 ALIKE = .6          # how much two Russian readings must agree, measured on recordings
 
 
@@ -35,6 +38,7 @@ def model(which):
     import onnxruntime as ort
     options = ort.SessionOptions()
     options.intra_op_num_threads = 5
+    options.enable_cpu_mem_arena = False        # half the memory for the same speed
     name = dict(russian="gigaam-v3-e2e-ctc", english="nemo-parakeet-tdt-0.6b-v3")[which]
     return onnx_asr.load_model(name, str(FOLDER / which), quantization="int8", sess_options=options,
                                providers=["CPUExecutionProvider"])
@@ -56,6 +60,31 @@ def warm():
     later = threading.Timer(50, accents.ready)      # the language model takes its place on the card first
     later.daemon = True
     later.start()
+
+
+def awake():
+    """Called when somebody begins to speak. Loads what went to rest."""
+    global _used
+    _used = time.monotonic()
+    for which in REPOS:
+        _pool.submit(model, which)
+    if ears.ready():
+        try:
+            ears.hear(as_wav(np.random.default_rng(0).normal(0, .001, 6400).astype("f")))
+        except Exception as problem:
+            print("Better ears not ready:", type(problem).__name__, str(problem)[:120])
+
+
+def tidy():
+    """The small models and the Russian voice leave the memory after a quiet while. They are back within a second or two."""
+    while True:
+        time.sleep(30)
+        if model.cache_info().currsize and time.monotonic() - _used > max(120, memory.seconds()):
+            import gc
+            import russian
+            model.cache_clear()
+            russian.model.cache_clear()
+            gc.collect()
 
 
 def samples(raw):
@@ -127,6 +156,8 @@ def settle(large, little, english):
 
 def hear(raw, names=""):
     """(what was said, another reading when it differs). names are words that may well come up."""
+    global _used
+    _used = time.monotonic()
     x = samples(raw)
     plain = lambda t: re.sub(r"[\W_]+", " ", t.lower()).strip()
     large = _large.submit(ears.hear, as_wav(x), names) if ears.ready() else None

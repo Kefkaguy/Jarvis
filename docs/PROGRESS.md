@@ -58,6 +58,10 @@ Working branch `jarvis-2`. The first commit is the untouched 0.3.1 app. Status w
 - The standard language model stays at the version all prompts were tested with. Added models can be updated.
 - Reading the uncensored list is optional and never the recommendation.
 
+## 4.0
+
+Done: cards and A2UI tools, 3D models, resting models, live view, tasks with several parts, clearing the calendar and the music, UI-Venus for pointing. Open: better drawings, Cohere's engine (an optional part under Models, installed by the owner), a real Gmail account.
+
 ## Open
 
 - A release server. Updates come from a file, or from an address the owner enters.

@@ -109,7 +109,7 @@ class Monitor:
         chosen = localai.current()
         out.append(dict(id="language", name="Language model", detail=chosen["name"], ms=ms,
                         state="off" if not localai.enabled() else "ready" if code == 200 else "loading" if code == 503 else "resting",
-                        layers=[note["layers"], chosen["layers"] + 1] if note else None, idle=bool(note.get("idle"))))
+                        layers=[note["layers"], chosen["layers"] + 1] if note else None, idle=code == 200 and conversation.asleep(conversation.local_key())))
         code, ms = asked["speech"].result()
         out.append(dict(id="speech", name="Speech and music", detail="Hearing, voice and song search", ms=ms,
                         state="ready" if code == 200 else "off"))

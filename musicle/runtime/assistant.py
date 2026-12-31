@@ -37,11 +37,12 @@ SCHEMA = dict(anyOf=[
     action("preference", query=STRING, activity=STRING),
     action("recall", days=dict(type="integer", minimum=0, maximum=365),
            span=dict(type="integer", minimum=1, maximum=31)),
-    action("press", reply=dict(const=""), what=dict(type="string", minLength=1)),
-    action("control", reply=dict(const=""), control=dict(type="string", enum=CONTROLS)),
-    action("open", reply=dict(const=""), program=STRING, account=STRING, go_to=STRING),
-    action("watch", reply=dict(const=""), query=dict(type="string", minLength=1), newest=dict(type="boolean")),
+    action("press", reply=dict(const=""), is_everything=dict(type="boolean"), what=dict(type="string", minLength=1)),
+    action("control", reply=dict(const=""), is_everything=dict(type="boolean"), control=dict(type="string", enum=CONTROLS)),
+    action("open", reply=dict(const=""), is_everything=dict(type="boolean"), program=STRING, account=STRING, go_to=STRING),
+    action("watch", reply=dict(const=""), is_everything=dict(type="boolean"), query=dict(type="string", minLength=1), newest=dict(type="boolean")),
     action("family", on=dict(type="boolean")),
+    action("erase_music", reply=dict(const="")),
     action("look_up", reply=dict(const=""), query=dict(type="string", minLength=2)),
     action("weather", reply=dict(const=""), place=STRING),
     action("calendar", reply=dict(const=""), about=dict(type="string", enum=["plans", "which day or how long until a day"])),
@@ -106,6 +107,8 @@ open: they want one thing opened or brought up and nothing done in it: a program
 watch: they want to watch a video, clip or stream. Opening YouTube and playing, typing in or finding something there is
   always watch, however many steps they describe, never open. query: what to look for on YouTube, only the subject. newest: true
   only when they ask for the latest one. Music without a word about video, clip, watching or YouTube is play.
+is_everything, for press, control, open and watch: whether this one action does all that wants says. false when wants has a second thing in it,
+  such as opening two things, or opening something and then doing something there. Opening one site in Chrome is one thing.
 look_up: they ask you to search, google, look up or find out something, or the answer changes over time or is about a particular product, game,
   film, person or place you are not certain of: news, prices, scores, releases, rankings, "best of" lists, who holds a post. You really can
   search the web, and you will tell them what you found. query: a short search for it, complete by itself, with the year when it matters.
@@ -114,7 +117,7 @@ look_up: they ask you to search, google, look up or find out something, or the a
 weather: anything about the weather, today or later, is this and never look_up. place: the city in their language, from their words, notes or the conversation, or
   empty.
 calendar: everything with a day or a time, and things to do: appointments, plans, what is on today, this week or another day, when they are free, moving
-  or cancelling, which date or weekday a day is and how many days are left until one, adding to or ticking off the to-do list, reminders at a time of day or on a day, and planning or organising their day. You have your
+  or cancelling one or deleting all of them, bringing back what was deleted, which date or weekday a day is and how many days are left until one, adding to or ticking off the to-do list, reminders at a time of day or on a day, and planning or organising their day. You have your
   own calendar and to-do list. calendar_next and to_do show only a part, so every question about it is this and never talk.
   Questions such as which date is next Tuesday, what weekday is the 14th, how many days until Friday, are this too, because you cannot reckon with
   days. Only the time of day and today's date are talk. What they did in the past is recall.
@@ -156,6 +159,8 @@ name: they tell you what to call them. note: they ask you to remember
   something about them, their likes and dislikes outside music, or something for later, with no file involved. value is that fact.
 alarm: only a reminder after so many minutes or hours from now, value is what, minutes is the delay. At a time of day it is calendar.
 family: only when they order music that is safe for children or without swearing, on, or cancel that, off.
+erase_music: only when they order to delete all their music, the whole library or everything you know about their taste, also as yes when you asked
+  exactly that. Never for one song, for stopping or for changing the music.
 dismiss: they are finished talking to you, for example thanking you and saying that is all.
 
 activity: what they say they are doing now, lowercase, '-' when it ends, otherwise empty.
@@ -359,6 +364,9 @@ class Brain:
             return
 
         kind = turn["action"]
+        if turn.get("is_everything") is False:      # one step would be too little
+            kind = "do"
+            turn = dict(turn, action="do", task=turn["wants"], on_screen=turn["action"] in ("press", "control"))
         reply = turn["reply"].strip()
         value = turn.get("value", "").strip()[:600]
         plan = dict(action=kind, reply=reply, family=context["family"], context=context["activity"])

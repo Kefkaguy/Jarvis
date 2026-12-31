@@ -388,6 +388,7 @@ class Surface(QObject):
             if time.monotonic() - a.typed_at > 20:      # by the time it is sent he has already looked
                 a.typed_at = time.monotonic()
                 a.sight.start()
+                threading.Thread(target=a.brain.warm, daemon=True).start()       # awake before the sentence is written
             return
         elif key=="record":
             return a.record()

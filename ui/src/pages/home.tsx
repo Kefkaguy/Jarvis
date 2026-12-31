@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { gib, when } from '../format'
 import { Said, Writing } from '../said'
+import { Watch, work } from '../watch'
 import { hhmm, iso, loadNext, next } from './calendar'
 import { post } from './mail'
 import { act, chatTrouble, go, heads, live, loadTalk, memory, openChat, show, steps, system, talk, writing } from '../store'
@@ -36,7 +37,7 @@ export function Command() {
 /** What was just said, typed or aloud. The same messages are under Conversations. */
 function Talk() {
   const { chat, messages: list } = talk.value, words = writing.value[chat], s = live.value, flow = useRef<HTMLDivElement>(null), stick = useRef(true), last = list[list.length - 1]
-  useLayoutEffect(() => { if (stick.current && flow.current) flow.current.scrollTop = flow.current.scrollHeight }, [list, words, steps.value, s.task])
+  useLayoutEffect(() => { if (stick.current && flow.current) flow.current.scrollTop = flow.current.scrollHeight }, [list, words, steps.value, s.task, work.value?.steps.length, !work.value?.image])
   useEffect(() => {
     const f = flow.current!, watch = new ResizeObserver(() => { if (stick.current) f.scrollTop = f.scrollHeight })
     watch.observe(f); return () => watch.disconnect()
@@ -44,7 +45,8 @@ function Talk() {
   return <div class="talkflow" ref={flow} onScroll={e => { const f = e.currentTarget; stick.current = f.scrollHeight - f.scrollTop - f.clientHeight < 60 }}><div>
     {list.map((m, i) => <Said key={m.id} m={m} last={i === list.length - 1} busy={words !== undefined} />)}
     {words !== undefined && <Writing words={words} step={steps.value[chat]} />}
-    {words === undefined && last?.role === 'user' && ['thinking', 'acting'].includes(s.phase) && <Writing words="" step={s.task || s.title} />}
+    <Watch chat={chat} />
+    {words === undefined && !work.value && last?.role === 'user' && ['thinking', 'acting'].includes(s.phase) && <Writing words="" step={s.task || s.title} />}
     {chatTrouble.value?.chat === chat && <Trouble problem={chatTrouble.value!.problem} retry={() => { chatTrouble.value = null; call('chats.again', { chat }).then(() => { writing.value = { ...writing.value, [chat]: '' } }).catch(complain) }} />}
   </div></div>
 }

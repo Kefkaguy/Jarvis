@@ -83,6 +83,16 @@ function Month({ events }: { events: Entry[] }) {
     {[...Array(42)].map((_, i) => { const d = plus(a, i), list = events.filter(e => e.on === iso(d)); return <button type="button" key={i} class={`cell ${d.getMonth() === month ? '' : 'other'} ${iso(d) === today ? 'today' : ''}`} onClick={() => { day.value = d; look.value = 'day'; load() }}><span class="mono num">{d.getDate()}</span>
       {list.slice(0, 3).map(e => <span class={'chip cut ' + e.kind} key={e.id}>{e.title}</span>)}{list.length > 3 && <span class="mono dim">+{list.length - 3}</span>}</button> })}</div>
 }
+/** A few days as a list, for a conversation. Always what the calendar holds now. */
+export function Agenda({ first, last }: { first: string; last: string }) {
+  const [s, set] = useState<Shown | null>(null), now = useNow(), m = now.getHours() * 60 + now.getMinutes(), today = iso(now)
+  const fetch = () => call<Shown>('calendar.view', { first, last }).then(set).catch(() => {})
+  useEffect(() => { fetch() }, [first, last]); void shown.value; useEffect(() => { fetch() }, [shown.value])
+  if (!s) return <div class="agenda" />
+  const days = [...new Set(s.events.map(e => e.on))], tasks = first <= today && today <= last ? s.tasks : []
+  return <div class="agenda">{first === last && s.events.length > 0 && <Strand small events={s.events} date={from(first)} />}{days.map(d => <div key={d}>{first !== last && <h4>{d === today ? 'Today' : say(from(d), { weekday: 'long', day: 'numeric', month: 'short' })}</h4>}{s.events.filter(e => e.on === d).map(e => <div class={`slot ${e.kind} ${d === today && e.start !== null && e.start + e.minutes < m ? 'past' : ''}`} key={e.id}><span class="mono">{e.start === null ? 'All day' : hhmm(e.start)}</span><button type="button" class="grow cut" onClick={() => { editing.value = e }}>{e.title}</button><span class="mono dim">{e.start === null ? '' : long(e.minutes)}</span><IconButton icon="x" label={'Remove ' + e.title} onClick={() => call('calendar.remove', { id: e.id, day: e.repeat === 'none' ? null : e.on }).catch(complain)} /></div>)}</div>)}
+    {!s.events.length && <p class="dim">Nothing planned.</p>}{tasks.length > 0 && <div><h4>To do</h4>{tasks.slice(0, 6).map(t => <div class="slot" key={t.id}><button type="button" class="ring" aria-label={'Done: ' + t.title} onClick={() => call('calendar.tick', { id: t.id }).catch(complain)}><Icon name="check" /></button><span class="grow cut">{t.title}</span></div>)}</div>}</div>
+}
 function Todos({ s }: { s: Shown }) {
   const [text, write] = useState(''), [due, date] = useState(''), today = iso(new Date())
   const add = () => { if (text.trim()) call('calendar.task', { title: text, due: due || null }).then(() => { write(''); date('') }).catch(complain) }

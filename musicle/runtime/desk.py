@@ -4,11 +4,14 @@ import base64
 import json
 import re
 import tempfile
+import threading
 import time
 from PySide6.QtWidgets import QFileDialog
 import conversation
 import f5_voice
 import library as lib
+import memory
+import models3d
 import permissions
 import russian
 import shell
@@ -17,8 +20,8 @@ from assets import PACKAGED
 from files import Files, spawn
 from rpc import Problem, method
 
-FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True,
-             occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False, idle_split=True)
+FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True,
+             occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
@@ -75,13 +78,16 @@ class Desk(Files):
         out = {k: p.value("brain/" + k, v, type=bool) for k, v in FLAGS.items()}
         out |= {k: p.value("brain/" + k, v[0], type=int) for k, v in NUMBERS.items()}
         out |= {k: p.value("ui/" + k, v, type=kind) for k, (v, kind) in LOOKS.items()}
-        return dict(out, startup=shell.starts_with_windows(), parallel=self.a.models.options()["parallel"], microphones=self.a.microphones())
+        return dict(out, memory=memory.mode(), startup=shell.starts_with_windows(), parallel=self.a.models.options()["parallel"], microphones=self.a.microphones())
 
     @method(window=True)
     def set(self, key, value):
         a = self.a
         if key == "startup":
             shell.start_with_windows(bool(value))
+        elif key == "memory":
+            memory.choose(value)
+            threading.Thread(target=self.rest_anew, daemon=True).start()
         elif key == "parallel":
             a.models.choose(parallel=int(value))
         elif key == "wake":
@@ -115,8 +121,17 @@ class Desk(Files):
             a.place_video()
         if key == "keep":
             a.chats.tidy()
-        conversation.resting = a.prefs.value("brain/idle_split", True, type=bool)
         return self.prefs()
+
+    @staticmethod
+    def rest_anew():
+        """The model servers read the setting when they start, so they are let go once nobody uses them."""
+        import ears
+        import pointer
+        with conversation.session():
+            conversation.shut()
+        ears.shut()
+        pointer.shut()
 
     @method
     def permissions(self):
@@ -202,6 +217,42 @@ class Desk(Files):
         """What the library says about the listener."""
         import taste
         return dict(taste.profile(self.a.listener), busy=self.a.tasting, done=self.a.tasted[0], whole=self.a.tasted[1])
+
+    @method
+    def music_size(self):
+        return lib.size()
+
+    @method
+    def music_wipe(self):
+        self.a.erase_music()
+        self.refreshed()
+        return True
+
+    # --- 3D models
+
+    @method(window=True)
+    def scene(self):
+        """The viewer is large, so the page gets it with the first model."""
+        if not getattr(self, "viewer", False):
+            self.a.view.page().runJavaScript((Path(__file__).parent / "ui/scene.js").read_text(encoding="utf8"))
+            self.viewer = True
+        return True
+
+    @method
+    def model3d(self, id):
+        return models3d.load(id)
+
+    @method
+    def models3d(self):
+        return models3d.listed()
+
+    @method
+    def card3d(self, id):
+        return models3d.card(id)
+
+    @method
+    def keep(self, id, data):
+        return self.a.chats.keep_tool(id, data)
 
     @method(window=True)
     def mood(self, mood):

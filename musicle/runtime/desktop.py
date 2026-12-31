@@ -13,6 +13,7 @@ from agent import Agent
 from chats import Chats
 from agenda import Agenda
 from mail import Mail
+from live import Live
 from desk import Desk
 from listener import Listener, name_in, only_name, request_in
 from models_admin import Models
@@ -20,6 +21,7 @@ from monitor import Monitor
 from native_style import STYLE
 from orb import Surface
 from sight import Sight
+import updates
 from updates import Updates
 from view import View
 import reading
@@ -33,6 +35,7 @@ import shell
 import sound
 import taste
 import library as lib
+import models3d
 import playlist_import as playlists
 import video as media
 from video import ROOT
@@ -93,8 +96,10 @@ class App(QMainWindow):
         self.open_words, self.joins, self.leaving = None, "", False
         self.api_process = None
         self.opener = None          # what he said first, kept only if somebody answers
+        self.steps = []
         self.telling = None         # the turn that is being written into a conversation
         self.taste, self.tasting, self.tasted = "", False, (0, 0)
+        self.taste_facts, self.erasing = None, 0.
         self.read_out, self.step, self.typed_at, self.started = "", "", 0., time.monotonic()
         self.family_ids = None
         self.listened = 0
@@ -128,6 +133,8 @@ class App(QMainWindow):
         self.agenda = Agenda(lambda: bridge.emit("calendar", {}), lambda: self.brain.call("context", learn=False))
         self.mail = Mail(bridge.emit, lambda: permissions.rule("mail") != "off", lambda: self.brain.call("context", learn=False))
         self.mail_checked = 0.
+        self.live = Live(bridge.emit, lambda: self.isVisible() and not self.isMinimized())
+        self.agent.live = self.live
         self.names, self.programs = "Jarvis, Джарвис", []
         self.models = Models(bridge.emit)
         self.monitor = Monitor(bridge.emit, lambda: self.isVisible() and not self.isMinimized())
@@ -136,7 +143,6 @@ class App(QMainWindow):
         for prefix, service in (("app", self.desk), ("chats", self.chats), ("models", self.models), ("monitor", self.monitor), ("calendar", self.agenda), ("mail", self.mail),
                                 ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
             bridge.service(prefix, service)
-        conversation.resting = self.prefs.value("brain/idle_split", True, type=bool)
         self.know_model()
         self.grip = QSizeGrip(self)
         self.video = QWidget(self)
@@ -344,6 +350,13 @@ class App(QMainWindow):
         r.raise_for_status()
         return r.json()["request"], r.json().get("also", "")
 
+    def wake_ears(self):
+        """The first sound of his name is enough, so the ears are awake before the sentence ends."""
+        try:
+            self.api.post(URL + "ears/wake", timeout=5)
+        except (requests.RequestException, AttributeError):
+            pass
+
     def stay_open(self, seconds=None):
         """For a few seconds after each answer nobody has to say the name again."""
         if self.ear and not self.ear.once:
@@ -378,6 +391,7 @@ class App(QMainWindow):
             self.interrupt()
             self.capture_turn=self.turn
             task(self.brain.warm)
+            task(self.wake_ears)
             self.sight.start()      # he looks while the words are still being spoken
             self.chats.stop()       # the voice always has the model first
         elif kind in ("audio","timeout") and getattr(self,"capture_turn",None)!=self.turn:
@@ -495,8 +509,6 @@ class App(QMainWindow):
         self.names = ", ".join(dict.fromkeys(w.replace(",", " ")[:40] for w in found if w))[:900]
 
     def sample(self):
-        if self.api:
-            task(conversation.idle_split)
         if self.mail.connected() and time.monotonic() - self.mail_checked > 300:
             self.mail_checked = time.monotonic()
             self.job(self.mail.count, lambda _: None, lambda _: None)
@@ -505,6 +517,7 @@ class App(QMainWindow):
             task(self.scan_apps)
             self.study_music()
             self.keep_diary()
+            task(models3d.tidy)
         opts = {key: self.enabled(key) for key in ("learn", "tracking", "projects", "reminders")}
         result = self.brain.call("tick", **opts, minutes=self.prefs.value("brain/minutes", 60, type=int))
         context = result["context"]
@@ -541,7 +554,8 @@ class App(QMainWindow):
         """Learns genre, mood and energy of new songs in the library, a few at a time."""
         if not self.taste:       # what is known already is there from the first minute
             def recall():
-                self.taste = taste.profile(self.listener)["words"]
+                self.taste_facts = taste.profile(self.listener)
+                self.taste = self.taste_facts["words"]
             self.job(recall, lambda _: None, lambda _: None)
         if self.tasting or not self.at_rest():
             return
@@ -554,7 +568,8 @@ class App(QMainWindow):
             try:
                 if taste.missing():
                     taste.analyse(moved, self.at_rest)
-                self.taste = taste.profile(self.listener)["words"]
+                self.taste_facts = taste.profile(self.listener)
+                self.taste = self.taste_facts["words"]
             except Exception as problem:      # tried again in two minutes
                 print("Music not studied:", type(problem).__name__, str(problem)[:120])
             finally:
@@ -687,6 +702,8 @@ class App(QMainWindow):
             self.volume()
             return
         self.write_words(turn)
+        if plan["action"] == "erase_music":
+            return self.asked_to_erase(turn, text)
         if plan["action"] in ("locate", "copy_path"):
             return self.locate(plan, turn, text)
         self.follow = plan.get("follow", False)
@@ -762,6 +779,8 @@ class App(QMainWindow):
                     rest=t.pop("rest",[])
                     self.start(t,True)
                     self.told_chat(turn,"",did=f"started playing {t['artist']} - {t['title']}"+(" from their own library" if t.get("source")=="Library" else ""))
+                    if not self.strict_request:
+                        self.told_chat(turn,"",card=self.music_card(t,plan["topic"]))
                     self.line_up(rest)
                     self.lookup_timing=f"Search {search_ms} ms · Stream preparation {round(elapsed*1000)} ms · "
                     self.volume()
@@ -833,6 +852,44 @@ class App(QMainWindow):
                     continue
             return out
         self.job(find, ready, lambda _: None)
+
+    def music_card(self, track, wish):
+        """What plays, and what else it could be: the moods and kinds that are really in his library."""
+        known = self.taste_facts or {}
+        own = [m["name"] for m in known.get("moods", [])][:6] + [g["name"] for g in known.get("genres", []) if g["share"] > .03][:4]
+        wish = wish.lower().removesuffix(" music").strip()
+        return dict(type="music", track=track["title"], artist=track["artist"], wish=wish, options=list(dict.fromkeys(own or ["calm", "energetic", "happy", "sad", "party", "focus"]))[:10])
+
+    def asked_to_erase(self, turn, text):
+        """The one thing here that asks back, because a misheard word must not cost a whole library."""
+        russian = conversation.script(text) == "Russian"
+        self.waiting = self.searching = self.acting = False
+        self.status = "Jarvis"
+        self.volume()
+        if time.monotonic() - self.erasing > 150:
+            self.erasing, n = time.monotonic(), lib.size()
+            reply = (f"Удалить всю музыку, сэр? Песен: {n['songs']}, и всё, что я узнал о вашем вкусе." if russian
+                     else f"Shall I delete all your music, sir? That is {n['songs']} songs and everything I learned about your taste.")
+            self.follow = True
+            self.say(reply, turn)
+            yes, no = ("Да, удали всю музыку", "Нет, оставь") if russian else ("Yes, delete all my music", "No, keep it")
+            return self.told_chat(turn, "", card=dict(type="questions", title="Начать с нуля?" if russian else "Start from scratch?", questions=[dict(
+                ask="Копия сохранится в резервных копиях." if russian else "A backup is made first.", options=[yes, no], several=False)]))
+        self.erasing = 0.
+
+        def gone(_):
+            self.surface.show_catalog("all")
+            self.surface.update()
+            self.say("Готово, сэр. Начинаем с чистого листа." if russian else "Done, sir. A clean slate.", turn)
+        self.job(self.erase_music, gone, lambda msg: self.say(msg, turn))
+
+    def erase_music(self):
+        """Everything in the music section goes. The backup before it is the way back."""
+        updates.back_up("Before the music was erased", app=False)
+        lib.wipe()
+        self.brain.call("wipe", what="music")
+        self.taste, self.taste_facts, self.tasted = "", None, (0, 0)
+        self.recent_tracks = []
 
     def play_mood(self, mood):
         """A mood chosen on the Music page."""
@@ -908,6 +965,15 @@ class App(QMainWindow):
                                 follow=False, music=None), turn, text)
 
         def work():
+            kind = plan["action"]
+            if kind in ("do", "press", "open", "watch") and self.prefs.value("brain/live", True, type=bool) and self.telling:
+                self.live.begin(self.telling["chat"], plan.get("task") or plan["wants"])
+            try:
+                return begin()
+            finally:
+                self.steps = self.live.end()
+
+        def begin():
             kind, done = plan["action"], None
             show = self.progress(turn)
             try:
@@ -962,7 +1028,7 @@ class App(QMainWindow):
         self.said = None
         self.say(outcome["reply"], turn)
         # "Done, sir" alone would leave him guessing what "it" is next time.
-        self.told_chat(turn, "", did=outcome["did"] if "did" in outcome else "; ".join(self.agent.recent[-1]) if self.agent.recent else "", sources=outcome.get("sources") or [])
+        self.told_chat(turn, "", **({"steps": self.steps} if self.steps else {}), **({"card": outcome["card"]} if outcome.get("card") else {}), did=outcome["did"] if "did" in outcome else "; ".join(self.agent.recent[-1]) if self.agent.recent else "", sources=outcome.get("sources") or [])
         if outcome["music"]:
             self.dispatch(dict(action="search", reply="", topic=outcome["music"], context=self.activity,
                                family=self.family_ids is not None, follow=False,

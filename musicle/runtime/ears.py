@@ -11,6 +11,7 @@ import subprocess
 import time
 import requests
 import conversation
+import memory
 from assets import HOME
 
 FOLDER = HOME / "hearing/qwen"
@@ -51,8 +52,8 @@ def boot(wait=40):
                         raise ValueError("No room for the better ears")
                     _proc = subprocess.Popen(
                         [conversation.engine(), "--offline", "-m", str(MODEL), "--mmproj", str(AUDIO), "--host", "127.0.0.1", "--port", str(PORT),
-                         "--api-key", headers()["Authorization"][7:], "--alias", "ears", "-c", "2048", "-np", "1", "-t", "4", "-ngl", "99",
-                         "--log-disable", "--sleep-idle-seconds", "1200"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                         "--api-key", headers()["Authorization"][7:], "--alias", "ears", "-c", "1024", "-np", "1", "-t", "4", "-ngl", "99",
+                         "--log-disable", "--cache-ram", "0", "--ctx-checkpoints", "0", "-ub", "256", "-b", "256", *memory.lean()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
                     (HOME / "ears.json").write_text(json.dumps(dict(pid=_proc.pid)))
             except requests.Timeout:
                 pass

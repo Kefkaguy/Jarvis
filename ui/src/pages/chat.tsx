@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { size, when } from '../format'
 import { Said, Writing } from '../said'
+import { Watch, work } from '../watch'
 import { chatTrouble, go, heads, listed, live, loadHeads, Message, messages, openChat, prefs, set, show, steps, writing } from '../store'
 import { ask, Button, complain, Empty, Icon, IconButton, Switch, toast, Trouble } from '../ui'
 
@@ -63,7 +64,8 @@ export function Chat() {
         {!list.length && !busy && <div class="empty" style="padding-top:22vh"><h3 style="font-size:24px;color:var(--bone);font-weight:350;letter-spacing:-.02em">What are we working on?</h3><p>Ask anything, add a file or picture, or tell him to do something on this PC.</p></div>}
         {list.map((m, i) => <Said key={m.id} m={m} last={i === list.length - 1} busy={busy} again={() => again(m)} />)}
         {busy && <Writing words={words!} step={steps.value[chat!]} />}
-        {!busy && list.length > 0 && list[list.length - 1].role === 'user' && live.value.task && <div class="row soft"><i class="spin" />{live.value.task}</div>}
+        {chat && <Watch chat={chat} />}
+        {!busy && !work.value && list.length > 0 && list[list.length - 1].role === 'user' && live.value.task && <div class="row soft"><i class="spin" />{live.value.task}</div>}
         {chatTrouble.value?.chat === chat && chatTrouble.value && <Trouble problem={chatTrouble.value.problem} retry={() => { chatTrouble.value = null; call('chats.again', { chat }).then(() => { writing.value = { ...writing.value, [chat!]: '' } }).catch(complain) }} />}
       </div></div>
       <div class="composer"><div class="box">{!!files.length && <div class="files">{files.map((f, i) => <span class="file" key={f.path}><Icon name={f.kind === 'picture' ? 'image' : 'file'} /><span class="cut">{f.name}</span><span class="mono dim">{size(f.size)}</span><IconButton icon="x" label={'Remove ' + f.name} style="width:20px;height:20px" onClick={() => attach(files.filter((_, k) => k !== i))} /></span>)}</div>}

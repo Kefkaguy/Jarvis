@@ -6,6 +6,7 @@ from ctypes import wintypes as wt
 from contextlib import contextmanager, nullcontext
 from assets import HOME, PROGRAM
 import localai
+import memory
 import re
 from models import server_args
 from speeds import speeds
@@ -14,7 +15,6 @@ PORT = 18781
 URL = f"http://127.0.0.1:{PORT}"
 guard = threading.Lock()
 exiting = threading.Event()
-resting = True      # the owner can keep the whole model on the card
 local = requests.Session()
 
 
@@ -28,18 +28,17 @@ def free_vram():
         return None
 
 
-def layers_that_fit(model, idle=False):
+def layers_that_fit(model):
     """How many layers keep their weights on the card, with 1.5 GB left for a game to grow and RAM
     carrying the rest. In a mixture of experts only the experts move out, few are used at a time."""
     total = model["layers"] + 1
-    ceiling = total // 2 if idle else total
     free = free_vram()
     if free is None:
         return 0
     if not model["size"]:
-        return ceiling
+        return total
     each = model["size"] / 2**20 / total
-    return max(0, min(ceiling, int((free - 1500 - 800 - (1300 if model["eyes"] else 0)) / each)))
+    return max(0, min(total, int((free - 1500 - 800 - (1300 if model["eyes"] else 0)) / each)))
 
 
 class Starting:
@@ -114,30 +113,6 @@ def placement():
     return {}
 
 
-def idle_split():
-    """Called by the desktop timer. Skip missed intervals and never interrupt an active request."""
-    if exiting.is_set() or not resting or not localai.enabled() or not guard.acquire(blocking=False):
-        return
-    busy = Starting("inference.lock")
-    try:
-        if not busy.claim() or time.time() - (HOME / "front.used").stat().st_mtime < 600:
-            return
-        note = placement()
-        if not note or note["idle"]:
-            return
-        if note["layers"] <= (localai.current()["layers"] + 1) // 2:
-            note["idle"] = True
-            (HOME / "front.json").write_text(json.dumps(note))
-        else:
-            boot(idle=True)
-    except (OSError, ValueError, KeyError, RuntimeError, requests.RequestException):
-        # A failed transition can be retried on the next foreground request.
-        pass
-    finally:
-        busy.release()
-        guard.release()
-
-
 def engine():
     """The NVIDIA build when it is there, about an eighth faster than the general one."""
     own = PROGRAM / "llama/llama-server.exe"
@@ -158,7 +133,32 @@ def shut(quitting=False):
         stop_server(note["pid"])
 
 
-def boot(idle=False, passive=False):
+def local_key():
+    try:
+        return {"Authorization": "Bearer " + (HOME / "front.key").read_text().strip()}
+    except OSError:
+        return {}
+
+
+def asleep(headers):
+    try:
+        return bool(local.get(URL + "/props", headers=headers, timeout=2).json().get("is_sleeping"))
+    except (requests.RequestException, ValueError):
+        return False
+
+
+def crowded(headers):
+    """A resting model would wake with the layers it had. When a game took the card meanwhile, it has to start anew with fewer."""
+    note = placement()
+    if not note or not asleep(headers):
+        return False
+    try:
+        return layers_that_fit(localai.current()) < note["layers"] - 2
+    except (KeyError, TypeError):
+        return False
+
+
+def boot(passive=False):
     import secrets
 
     if not localai.enabled():
@@ -169,11 +169,9 @@ def boot(idle=False, passive=False):
     key = token.read_text().strip()
     headers = {"Authorization": "Bearer " + key}
     proc = None
-    note = placement()
-    if note and note["idle"] != idle and not passive:
-        # llama.cpp fixes layer placement at load time. Re-measure after releasing the old allocation.
-        stop_server(note["pid"])
-        time.sleep(.5)
+    if crowded(headers):
+        stop_server(placement()["pid"])
+        time.sleep(.4)
     starting = Starting()
     deadline = time.monotonic() + 90
     try:
@@ -194,23 +192,23 @@ def boot(idle=False, passive=False):
                     args = server_args(PORT, key)
                     args[0] = engine()
                     model = localai.current()
-                    layers = layers_that_fit(model, idle)
+                    layers = layers_that_fit(model)
                     spot = args.index("-fitt")
                     args[spot:spot + 2] = ["-fit", "off"] + (
                         ["-ngl", "999", "-ncmoe", str(min(model["layers"], model["layers"] + 1 - layers))] if model["experts"] and layers
                         else ["-ngl", str(layers)])
-                    args[args.index("-c") + 1] = "49152"
+                    args[args.index("-c") + 1] = "24576"       # one room for all four, nobody needs a quarter for himself
                     args[args.index("-np") + 1] = "4"  # talking, tasks, looking and long answers, quiet work in the background
                     args[args.index("-t") + 1] = "8"
                     args[args.index("-m") + 1] = model["path"]
                     args[args.index("--alias") + 1] = "front"
-                    args += ["--log-disable"]
+                    args += ["--log-disable", "--kv-unified", "--cache-ram", "512", "--ctx-checkpoints", "4", *memory.lean()]
                     args += ["--mmproj", model["eyes"]] if model["eyes"] else ["--no-mmproj"]
                     with (HOME / "front.log").open("wb") as f:
                         proc = subprocess.Popen(args, stdout=f, stderr=f,
                                                 creationflags=subprocess.CREATE_NO_WINDOW)
                     (HOME / "front.json").write_text(json.dumps(dict(pid=proc.pid, birth=process_birth(proc.pid),
-                                                                    layers=layers, idle=idle)))
+                                                                    layers=layers)))
                 elif proc is None and starting.claim():
                     continue
             except requests.Timeout:
@@ -279,6 +277,17 @@ def chat(messages, schema, on_reply=None, max_tokens=300, temperature=0.3, slot=
                     on_reply(spoken[1], json.loads(spoken[2]))
                     on_reply = None
     return text
+
+
+def write(task, request, max_tokens=1200, temperature=.4, slot=2, grammar=None):
+    """Free text without a form around it, or text that keeps to a grammar."""
+    with session():
+        headers = boot()
+    r = local.post(URL + "/v1/chat/completions", headers=headers, timeout=90, json=dict(
+        model="front", temperature=temperature, max_tokens=max_tokens, id_slot=slot, messages=[dict(role="system", content=task), dict(role="user", content=request)],
+        **(dict(grammar=grammar) if grammar else {})))
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
 
 
 def route(data, custom=None):

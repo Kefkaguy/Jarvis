@@ -78,6 +78,12 @@ def attach(app, ns):
         except ValueError as e:
             raise HTTPException(422, str(e))
 
+    @app.post("/v1/ears/wake")
+    def wake_ears():
+        import hearing
+        workers.submit(hearing.awake)
+        return dict(waking=True)
+
     @app.post("/v1/radio/warm")
     def warm():
         from conversation import infer

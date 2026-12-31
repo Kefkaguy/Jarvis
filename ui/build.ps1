@@ -13,7 +13,7 @@ try {
     & node node_modules\typescript\bin\tsc -p .
     if ($LASTEXITCODE) { throw 'Type check failed' }
     $out = Join-Path $PSScriptRoot '..\musicle\runtime\ui'
-    & node node_modules\esbuild\bin\esbuild src\app.tsx src\launcher.tsx --bundle --minify --format=iife --target=chrome122 --loader:.css=text --jsx=automatic --jsx-import-source=preact --charset=utf8 --legal-comments=eof "--outdir=$out" --log-level=warning
+    & node node_modules\esbuild\bin\esbuild src\app.tsx src\launcher.tsx src\scene.ts --bundle --minify --format=iife --target=chrome122 --loader:.css=text --jsx=automatic --jsx-import-source=preact --charset=utf8 --legal-comments=eof "--outdir=$out" --log-level=warning
     if ($LASTEXITCODE) { throw 'Bundling failed' }
     Get-ChildItem $out | ForEach-Object { '{0} {1:N0} KB' -f $_.Name, ($_.Length / 1KB) }
 } finally { Pop-Location }

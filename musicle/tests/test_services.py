@@ -5,6 +5,7 @@ from pathlib import Path
 import io
 import json
 import os
+import struct
 import sys
 import tarfile
 import tempfile
@@ -20,6 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 import numpy as np
 import agenda
+import cards
 import chats
 import clock
 import conversation
@@ -29,6 +31,7 @@ import library
 import localai
 import look
 import mail
+import models3d
 import research
 import rpc
 import taste
@@ -78,7 +81,7 @@ class Conversations(unittest.TestCase):
         self.finished.clear()
         with patch.object(conversation.local, "post", lambda *a, **k: self.sent.append(k["json"]) or Answer(words, wait)), \
              patch.object(conversation, "turn", lambda *a, **k: json.dumps(dict(
-                 kind="deed" if deed else kind, about="world", about_picture=False, request=text, queries=["query"] if kind == "search" else []))):
+                 kind="deed" if deed else kind, about="world", about_picture=False, show="none", request=text, queries=["query"] if kind == "search" else []))):
             self.sent = []
             done = self.chats.send(text, **more)
             if not deed:
@@ -227,6 +230,22 @@ class Time(unittest.TestCase):
         taken = sorted((e["start"], e["start"] + e["minutes"]) for e in self.book.between(tomorrow, tomorrow))
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(taken, taken[1:])))
 
+    def test_clearing_and_bringing_back(self):
+        day = date(2027, 1, 4)
+        self.book.save("Dentist", day.isoformat(), "15:00")
+        self.book.save("Focus", day.isoformat(), "10:00", planned=True)
+        self.book.save("Gym", "2026-12-28", "19:00", repeat="weekly")
+        self.book.task("Milk")
+        self.assertEqual(self.book.clear("the plan Jarvis made", day), 1)
+        self.assertEqual(self.book.undo(), 1)
+        self.assertEqual(self.book.clear("everything", day), 3)
+        self.assertEqual(self.book.between(day, day), [])
+        self.assertEqual(len(self.book.open_tasks()), 1)       # the list has no day
+        self.assertTrue(self.book.between(date(2027, 1, 11), date(2027, 1, 11)))        # next week's gym stays
+        self.assertEqual(self.book.undo(), 3)
+        self.assertEqual([e["title"] for e in self.book.between(day, day)], ["Focus", "Dentist", "Gym"])
+        self.assertEqual(self.book.undo(), 0)
+
     def test_reminds_once(self):
         soon = datetime.now() + timedelta(minutes=10)
         self.book.save("Call", soon.date().isoformat(), soon.hour * 60 + soon.minute, 30)
@@ -240,6 +259,68 @@ class Time(unittest.TestCase):
         self.assertIn("new_year", clock.facts(self.now))
         words = agenda.Words(False, self.now)
         self.assertEqual((words.time(15 * 60), words.time(11 * 60 + 30), words.day(date(2027, 1, 4))), ("3 pm", "11:30 am", "on Monday"))
+
+
+class Cards(unittest.TestCase):
+    def test_nonsense_is_not_shown(self):
+        v = dict(name="v", label="Speed", min=0, max=50, value=90, unit="m/s")
+        good = dict(title="Braking", variables=[v], results=[dict(label="d", formula="v^2/(2*9.81)", unit="m"), dict(label="x", formula="alert(1)", unit="")], plot=dict(x="v", y="v^2"))
+        self.assertTrue(cards.sound("sliders", good))
+        self.assertEqual((len(good["results"]), good["variables"][0]["value"]), (1, 50))
+        self.assertFalse(cards.formula_ok("fetch('x')", {"v"}))
+        chart = dict(title="t", kind="bar", labels=["a", "b"], series=[dict(name="s", values=[1])], unit="")
+        self.assertFalse(cards.sound("chart", chart))
+
+    def test_a_drawing_can_only_draw(self):
+        bad = ('Sure! <svg viewBox="0 0 9 9" onload="x()"><script>x()</script><rect x="1" y="1" width="9" height="9" fill="url(https://e.example/x)" onclick="x()"/><circle cx="2" cy="2" r="1" fill="url(#g)"/>'
+               '<image href="https://e.example/a.png"/><path d="M0 0L9 9"/><a href="x"><text>hi</text></a><foreignObject/></svg>')
+        svg = cards.clean_svg(bad)
+        for word in ("script", "onclick", "onload", "https", "image", "href", "foreign", "<a"):
+            self.assertNotIn(word, svg)
+        self.assertIn('fill="url(#g)"', svg)
+        self.assertEqual(cards.clean_svg("no picture"), "")
+
+    def test_a_model_becomes_one_small_file(self):
+        flat = struct.pack("<9f", *range(9))
+        g = dict(asset=dict(version="2.0"), buffers=[dict(uri="a b.bin", byteLength=36)], bufferViews=[dict(buffer=0, byteLength=36)],
+                 images=[dict(uri="col.png"), dict(uri="nor.png")], textures=[dict(source=0), dict(source=1)],
+                 materials=[dict(normalTexture=dict(index=1), pbrMetallicRoughness=dict(baseColorTexture=dict(index=0)))])
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            return json.dumps(g).encode() if url.endswith(".gltf") else flat if ".bin" in url else b"\x89PNGxx"
+        base = "https://cdn.jsdelivr.net/m/x.gltf"
+        with patch.object(models3d, "fetch", fetch), patch.object(models3d, "smaller", lambda raw: (raw, "image/png")):
+            data = models3d.packed(base, {"a b.bin": base + ".bin", "col.png": base + ".png"})
+        self.assertEqual(data[:4], b"glTF")
+        self.assertEqual(struct.unpack("<I", data[8:12])[0], len(data))
+        inside = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
+        self.assertNotIn("normalTexture", inside["materials"][0])
+        self.assertEqual(len(asked), 3)
+        with self.assertRaises(rpc.Problem):
+            models3d.fetch("https://evil.example/x.glb")
+
+    def test_models_leave_after_an_hour(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        with patch.object(models3d, "KEEP", root):
+            for name, age in (("old.glb", 4000), ("new.glb", 60)):
+                (root / name).write_bytes(b"x")
+                os.utime(root / name, (time.time() - age,) * 2)
+            self.assertEqual(models3d.tidy(), 1)
+            self.assertEqual([p.name for p in root.iterdir()], ["new.glb"])
+        self.assertGreaterEqual(len(models3d.catalogue()), 300)
+
+    def test_he_does_not_stop_after_the_first_part(self):
+        import agent
+        work = agent.Agent()
+        job = dict(calls=[1], task="open Steam and Discord", words="", done=["open_app: Opened Steam"], target=None, items=[])
+        parts = dict(parts=[dict(part="open Steam", state="done"), dict(part="open Discord", state="still to do")])
+        with patch.object(conversation, "turn", lambda *a, **k: json.dumps(parts)):
+            self.assertIn("open Discord", work.left(job, "Done"))
+            for _ in range(5):
+                last = work.left(job, "Done")
+        self.assertEqual(last, "")      # and he does not go on for ever
 
 
 class Letters(unittest.TestCase):
@@ -367,6 +448,12 @@ class Taste(unittest.TestCase):
             z.writestr("a.json", "{}")
         with self.assertRaises(ValueError):
             library.import_exports([self.root / "other.zip"])
+
+    def test_from_scratch(self):
+        library.save([("A", "1"), ("B", "2")])
+        self.assertEqual(library.size()["songs"], 2)
+        library.wipe()
+        self.assertEqual(library.size(), dict(songs=0, lists=0))
 
     def test_own_songs_for_a_mood(self):
         library.save([("Brian Eno", "An Ending"), ("Scooter", "Fire"), ("A", "1"), ("B", "2"), ("C", "3")])
@@ -501,6 +588,78 @@ class Permissions(unittest.TestCase):
             self.assertEqual(work.do(job(), step, "allowed"), "Deleted")
         with self.assertRaises(ValueError):
             self.p.choose("files", "maybe")
+
+
+class A2uiTest(unittest.TestCase):
+    """Tools the model builds. What it writes is read strictly, and nothing in it can run, load or open anything."""
+
+    def built(self, text):
+        import a2ui
+        made = a2ui.read("<a2ui>\n" + text + "\n</a2ui>")["createSurface"]
+        return {p["id"]: p for p in made["components"]}, made["dataModel"]
+
+    def test_sums_stay_alive(self):
+        parts, data = self.built("""$/a = 5
+$/b = 2
+$/both = $/a + $/b * 3
+root = Column([Slider("A", 0, 10, $/a, 10), Number("Sum", $/both, "€", 2)])""")
+        self.assertEqual(data, dict(a=5, b=2))
+        total = parts["root_children_1"]["value"]
+        self.assertEqual((total["@call"], total["args"]["op"], total["args"]["a"]), ("math", "+", {"@path": "/a"}))
+        self.assertEqual(total["args"]["b"]["args"]["op"], "*")
+
+    def test_order_of_sums(self):
+        import a2ui
+        def reckon(v):
+            if not isinstance(v, dict):
+                return v
+            a, b = reckon(v["args"]["a"]), reckon(v["args"]["b"])
+            return {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a / b, "^": lambda: a ** b}[v["args"]["op"]]()
+        for text, want in (("2 + 3 * 4", 14), ("(2 + 3) * 4", 20), ("20 - 5 - 3", 12), ("2 ^ 3 ^ 2", 512), ("-2 ^ 2", -4), ("100 / 5 / 2", 10), ("2 * -3", -6)):
+            builder = a2ui.Builder("root = Button(\"x\", set($/x, 1))")
+            self.assertEqual(reckon(builder.value(a2ui.Reader(text).value())), want, text)
+
+    def test_words_with_values(self):
+        parts, _ = self.built("""$/n = 1
+root = Column([Button("More", "primary", set($/n, $/n + 1)), Text("You have ${$/n * 2} and ${/n}")])""")
+        pieces = parts["root_children_1"]["text"]["args"]["parts"]
+        self.assertEqual((pieces[0], pieces[2], pieces[3]), ("You have ", " and ", {"@path": "/n"}))
+        self.assertEqual(parts["root_children_0"]["action"]["functionCall"]["args"]["changes"][0]["path"], "/n")
+
+    def test_what_is_wrong_is_said(self):
+        import a2ui
+        for text, word in (("root = Column([Number(\"A\", $/gone), Button(\"x\", set($/y, 1))])", "never set"), ("a = Text(\"x\")", "root"), ("root = Card(root)", "itself"),
+                           ("root = Text(\"only words\")", "can be used"), ("root = Button(\"x\", openUrl(\"https://x.y\"))", "not an action"),
+                           ("root = Quiz([{question: \"q\", options: [\"a\", \"b\"], answer: \"c\"}])", "one of the options"), ("root = Image(\"https://x.y/z.png\")", "no function"),
+                           ("root = Column([", "the end"), ("$/a = $/b\n$/b = $/a\nroot = Column([Number(\"A\", $/a), CheckList([\"x\"])])", "itself")):
+            with self.assertRaises(a2ui.Wrong, msg=text) as e:
+                self.built(text)
+            self.assertIn(word, str(e.exception), text)
+
+    def test_small_slips_are_forgiven(self):
+        parts, data = self.built("""root = Card([Slider("A", 0, 10, $/a, 10), Button("Reset", "default", set($/a, 0), set($/b, 1))])
+lost = Text("made and not placed")""")
+        self.assertEqual(data, dict(a=0, b=0))
+        self.assertEqual(parts["root"]["children"], ["main", "lost"])
+        self.assertEqual(len(parts["root_child_children_1"]["action"]["functionCall"]["args"]["changes"]), 2)
+        parts, _ = self.built("""root = Chart("pie", ["A", "B"], [{name: "A", values: [1]}, {name: "B", values: [2]}])
+more = CheckList(["x"])""")
+        self.assertEqual(parts["main"]["series"], [dict(name="", values=[1, 2])])
+
+    def test_second_try_hears_the_reason(self):
+        import a2ui
+        asked, tries = [], ["<a2ui>\nroot = Text(\"no\")\n</a2ui>", "<a2ui>\nroot = Timer(\"Tea\", 3)\n</a2ui>"]
+        card = a2ui.make("a tea timer", write=lambda task, request, **more: asked.append(request) or tries[len(asked) - 1])
+        self.assertEqual((card["type"], len(asked)), ("tool", 2))
+        self.assertIn("does not work", asked[1])
+        self.assertIsNone(a2ui.make("x", write=lambda *a, **k: "nothing"))
+
+    def test_the_grammar_knows_every_part(self):
+        import a2ui
+        rules = a2ui.grammar()
+        for part in a2ui.PARTS:
+            self.assertIn(f'"{part}(', rules)
+        self.assertNotIn("openUrl", rules)
 
 
 if __name__ == "__main__":

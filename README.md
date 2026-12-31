@@ -24,6 +24,14 @@ Run `Jarvis-Setup.exe`. The launcher looks at your PC, recommends a model, downl
 
 Ctrl K searches everything. Ctrl 1 to 9 change pages. Escape returns to Command.
 
+## Things to use
+
+Ask for a calculator, a quiz, flash cards, a timer, a packing list or a chart, and he builds it into the conversation. Ask to see a planet, an animal or a molecule in 3D and turn it. While he works on your screen, the conversation shows his window, his mouse and his steps.
+
+## Memory
+
+The models rest on the SSD when nobody needs them and are back in about three seconds. Settings, Performance, Memory decides how soon: Fast after 20 minutes, Balanced after 3, Light after 40 seconds. Nothing about how clever he is changes.
+
 ## What he will not do
 
 He asks before spending money, never types passwords or card numbers, does not solve human checks, and puts deleted files into the Recycle Bin. Under Settings, Permissions, every kind of action can be allowed, asked about or forbidden.
@@ -40,4 +48,4 @@ Music and videos, weather, downloads, and web searches when an answer needs them
 
 ## Credits
 
-Ranked model list and the idea of sizing a model to the PC: [all-uncensored-ai](https://github.com/51bodila/all-uncensored-ai) (MIT). Fonts: Onest and Martian Mono (OFL). Engine: llama.cpp (MIT). Model licences are in [docs/MODELS.md](docs/MODELS.md). Some voice and wake-word models are for personal, noncommercial use.
+Ranked model list and the idea of sizing a model to the PC: [all-uncensored-ai](https://github.com/51bodila/all-uncensored-ai) (MIT). Fonts: Onest and Martian Mono (OFL). Engine: llama.cpp (MIT). 3D view: three.js (MIT), models by KayKit and Poly Haven (CC0) and Khronos samples, molecules from PubChem. Tools are written in [A2UI](https://a2ui.org) by Google (Apache 2.0). Model licences are in [docs/MODELS.md](docs/MODELS.md). Some voice and wake-word models are for personal, noncommercial use.

@@ -5,7 +5,7 @@
 | Job | Model | Licence |
 |---|---|---|
 | Conversation, planning, vision | Qwen3.5 9B Q4_K_M with mmproj | Apache 2.0 |
-| Icons without words | Holo 3.1 0.8B Q8_0 | Apache 2.0 |
+| Icons without words | UI-Venus 1.5 2B Q4_K_M | Apache 2.0 |
 | English hearing | Parakeet TDT 0.6B v3 | CC BY 4.0 |
 | Russian hearing | GigaAM v3 | MIT |
 | English voice | Kokoro v1.0, Jarvis blend | Apache 2.0 |

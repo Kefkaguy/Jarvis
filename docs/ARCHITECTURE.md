@@ -73,3 +73,17 @@ The model reads mails without any tool in hand: it answers or writes a draft. Re
 ## Intelligence core
 
 `ui/src/core.ts`: 284 closed strands on a torus, 36,000 vertices in one WebGL draw call, 2,100 flowing grains. A pose (opening, twist, tilt, gather, tear and so on) belongs to each state and the core eases between them. While he listens or speaks, twelve frequency bands of the real sound bend the strands. Light mode uses 104 strands at half the frame rate. It stops when the window is hidden.
+
+## Cards and tools
+
+`chats.route` also decides `show`: whether a card belongs to the answer. `cards.py` fills a fixed form for sliders, charts, questions and drawings (cleaned SVG). `models3d.py` finds one of 311 models by its name, fetches it, shrinks it to one small texture and deletes it after an hour.
+
+For everything else (`tool`) the model writes A2UI Express, the short form of Google's A2UI 1.0. `a2ui.py` is the catalogue, the grammar the engine is held to, the reader and the checks. It makes an A2UI `createSurface` message that `ui/src/a2ui.tsx` draws. A2UI's basic catalogue has no sums and expects a server behind every press, so Jarvis has his own (`jarvis:tools/1`) with sums, values that change at once, and finished parts (quiz, flash cards, lists, timer, 3D model). A mistake is told to the model once, then it tries again. Nothing in a tool can run code, load a picture or open an address. What was ticked is kept with the message (`Chats.keep_tool`).
+
+## Memory
+
+`memory.py` sets after how many seconds a model rests. llama-server frees the graphics card and keeps only the process, and reads the file again when it is asked. The four conversations share one context of 24,576 tokens, prompt caches are limited to 512 MB, and the listening models leave when nobody spoke for a while. Opening the orb or saying the wake word wakes them ahead.
+
+## Watching him work
+
+`live.py` films the window he works in while a task runs, twice a second and only when something changed, and sends it to Jarvis' own page with his mouse and steps. Private windows are not shown and no picture is kept. Before a task ends, `agent.left` compares what was asked with what was done.

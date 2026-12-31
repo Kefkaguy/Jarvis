@@ -64,6 +64,13 @@ export async function loadTalk(chat = live.value.thread) {
   if (!chat) { talk.value = { chat: '', messages: [] }; return }
   await call('chats.open', { chat }).then(c => { talk.value = { chat, messages: c.messages.slice(-40) }; if (c.busy && writing.value[chat] === undefined) writing.value = { ...writing.value, [chat]: '' } }).catch(() => { talk.value = { chat: '', messages: [] } })
 }
+/** Something said with a button. It goes where the conversation is. */
+export function tell(text: string) {
+  if (page.value === 'chat' && openChat.value) {
+    const chat = openChat.value
+    call('chats.send', { text, chat, files: [], deeds: prefs.value.deeds !== false }).then(d => { if (!messages.value.some(m => m.id === d.message)) messages.value = [...messages.value, { id: d.message, role: 'user', body: text, files: [], facts: {}, at: Date.now() / 1000 }]; if (writing.value[chat] === undefined) writing.value = { ...writing.value, [chat]: '' } }).catch(complain)
+  } else { page.value = 'home'; call('app.submit', { text }).then(r => { if (r?.chat) loadTalk(r.chat) }).catch(complain) }
+}
 export const loadTaste = () => call('app.taste').then(t => { taste.value = t }).catch(complain)
 export const copy = (text: string, what = 'Copied') => call('app.copy', { text }).then(() => toast(what)).catch(complain)
 
@@ -88,6 +95,10 @@ on('chat', e => {
     const add = (list: Message[]) => list.some(x => x.id === m.id) ? list : [...list, m]
     if (e.chat === openChat.value) messages.value = add(messages.value)
     if (e.chat === talk.value.chat) talk.value = { chat: e.chat, messages: add(talk.value.messages) }
+  }
+  if (e.kind === 'facts') {      // something was added to a message that is there already
+    const more = (l: Message[]) => l.map(m => m.id === e.message ? { ...m, facts: { ...m.facts, ...e.facts } } : m)
+    messages.value = more(messages.value); talk.value = { ...talk.value, messages: more(talk.value.messages) }; return
   }
   if (e.kind === 'heard') { put(said('user')); loadHeads(); return }
   delete words[e.chat]

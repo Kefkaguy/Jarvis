@@ -87,6 +87,25 @@ A streamed answer with code and a table, a reminder made from a typed conversati
 - "Answer again" could keep the old answer when two messages shared a time stamp.
 - Two threads could collide while saving model facts.
 
+## 4.0
+
+| What | Result |
+|---|---|
+| Pointing, 40 real buttons and links on eight websites | UI-Venus 1.5 2B 35 to 36, Qwen3.5 9B 33, Holo 3.1 0.8B 29, MolmoWeb2 4B 28 |
+| Pointing, 4 unclear targets counted fairly | UI-Venus 2B 38, GUI-Owl 1.5 4B 38, Holo 3.1 4B 36 |
+| A2UI with Google's own prompt and parts | 6 of 8 valid, none could calculate |
+| A2UI with Jarvis' catalogue and grammar | 29 of 30 requests, 14 of them new, 2 to 6 seconds each |
+| Reading Google's 36 example files | 32 the same as Google's compiler, the rest are forms for a server or updates |
+| Whether a card, a deed or words are right | 24 of 26, and 28 of 28 of the owner's earlier phrases |
+| Graphics card with the language model | 8.9 GB working, 2.1 GB resting (1.9 GB without Jarvis) |
+| Normal memory of the language model | 6.3 GB before, 1.6 GB working, under 1 GB resting |
+| Waking up | language 2.7 to 4 seconds, listening 1.2 seconds |
+| Clearing calendars by voice | 8 of 8 and undo |
+| Tasks with several parts, rehearsed | 7 of 7 |
+| 3D models | all 277 downloads load, 67 KB in the middle |
+
+Drawings (free SVG) stay the weakest card: clumsy, and about 25 seconds.
+
 ## Not tested
 
 - A real microphone and speakers, and how the owner's voice is understood.
