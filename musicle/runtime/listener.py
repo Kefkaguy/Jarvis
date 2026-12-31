@@ -27,6 +27,7 @@ HANGING = set("and or but the a an to of in on at for with from my your this tha
               "и а но или в на с к у о об от до для из по за под про со во что чтобы как мой моя это под название "
               "названием потом затем".split())
 LONGEST = 250      # 20 s
+RECENT = 13        # about one second, in which the name was said
 
 
 def name_in(text):
@@ -174,6 +175,7 @@ class Listener(threading.Thread):
                 before = deque(maxlen=6)   # the moment before speech starts
                 mode, frames, cooldown = "idle", [], 0
                 voiced = silence = elapsed = lead = 0
+                older = []
                 sure, early, window = "", None, 0.
                 while not self.stop.is_set():
                     block, _ = stream.read(round(rate*.08))
@@ -229,7 +231,9 @@ class Listener(threading.Thread):
                         if heard:
                             playing = self.output_active()
                             # With sound on, older audio is mostly the song.
-                            frames = frames[-44:] if playing else frames or [*before, pcm]
+                            # Only the name itself is kept, the words after it come without music, because it is muted now.
+                            older = frames[-44:-RECENT] if playing else []
+                            frames = frames[-RECENT:] if playing else frames or [*before, pcm]
                             # "Turn it down, Jarvis" is complete. "Jarvis" alone may go on.
                             lead = min(voiced, len(frames))
                             mode, sure = "wake", heard
@@ -269,7 +273,7 @@ class Listener(threading.Thread):
                     if speech:
                         early = None
                     elif silence == EARLY and complete and self.hear:
-                        early = self.writer.submit(self.hear, as_wav(frames))
+                        early = self.writer.submit(self.hear, as_wav(older + frames if mode == "wake" and voiced < 3 else frames))
                     ending = QUIET
                     if early is not None and early.done() and not early.exception() and goes_on(early.result()[0]):
                         ending = UNSURE
@@ -286,6 +290,8 @@ class Listener(threading.Thread):
                     if mode == "follow" and voiced < 2:
                         self.send("timeout", None)
                     else:
+                        if mode == "wake" and older and voiced < 3:      # "turn it down, Jarvis": the wish came before the name
+                            frames = older + frames
                         self.send("audio", (as_wav(frames), sure if mode == "wake" else "follow", early))
                     mode, frames, cooldown, early = "idle", [], 1, None
                     voiced = silence = 0

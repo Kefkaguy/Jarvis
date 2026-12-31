@@ -32,7 +32,7 @@ export function Memory() {
       : <Empty title={query ? 'Nothing found' : { Notes: 'No notes yet', Scheduled: 'No reminders', 'Music memory': 'Nothing learned yet', Activity: 'Nothing recorded', Apps: 'Looking for your apps', Chat: 'Nothing kept', Map: '' }[tab]}>{!query && tab === 'Notes' && <p>Say “Jarvis, remember that…” or add one here.</p>}{!query && tab === 'Activity' && <p>Switch on activity tracking in Settings, or tell him what you are doing.</p>}</Empty>}
     <div class="row" style="margin-top:36px"><Button kind="plain" icon="save" onClick={() => call('app.export').then(p => p && toast('Saved', p)).catch(complain)}>Export everything</Button><span class="grow" />
       {wipe && rows.length > 0 && <Button kind="plain" danger onClick={() => ask({ title: `Erase ${wipe[1]}?`, text: 'This cannot be undone.', yes: 'Erase', done: () => call('app.wipe', { what: wipe[0] }).catch(complain) })}>Erase {wipe[1]}</Button>}
-      <Button kind="plain" danger onClick={() => ask({ title: 'Erase everything he knows about you?', text: 'Your name, notes, reminders, activity and learned music. Conversations and your music library stay.', yes: 'Erase everything', done: () => call('app.wipe', { what: 'all' }).then(() => toast('Memory erased')).catch(complain) })}>Erase all</Button></div>
+      <Button kind="plain" danger onClick={() => ask({ title: 'Erase everything he knows about you?', text: 'Your name, notes, reminders, activity and learned music. Conversations, calendar, mail and your music library stay.', yes: 'Erase everything', done: () => call('app.wipe', { what: 'all' }).then(() => toast('Memory erased')).catch(complain) })}>Erase all</Button></div>
   </div></div></div>
 }
 

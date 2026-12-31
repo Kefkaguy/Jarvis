@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { gib, when } from '../format'
 import { Said, Writing } from '../said'
+import { hhmm, iso, loadNext, next } from './calendar'
+import { post } from './mail'
 import { act, chatTrouble, go, heads, live, loadTalk, memory, openChat, show, steps, system, talk, writing } from '../store'
 import { complain, Icon, IconButton, Trouble } from '../ui'
 
@@ -48,6 +50,7 @@ function Talk() {
 }
 
 export function Home() {
+  useEffect(() => { loadNext(); const t = setInterval(loadNext, 60000); return () => clearInterval(t) }, [])
   const talking = talk.value.messages.length > 0
   const s = live.value, m = memory.value, sys = system.value, card = sys?.card
   const reminders = (m.pages.Scheduled ?? []).filter(r => r[3] === 'forget').slice(0, 2)
@@ -65,8 +68,10 @@ export function Home() {
     <aside class="r enter" style="--i:3">
       {s.task && <><h3>Doing now</h3><div class="fact"><i class="spin" /><span class="cut">{s.task}</span></div><div style="height:16px" /></>}
       {!!reminders.length && <><h3>Reminders</h3>{reminders.map(r => <div class="fact" key={r[4]}><span class="cut">{r[0]}</span></div>)}<div style="height:16px" /></>}
+      {(next.value.length > 0 || !!post.value?.unread) && <><h3>Next</h3>{next.value.map(e => <button type="button" class="link" key={e.id + e.on} onClick={() => go('calendar')}><span class="cut grow">{e.title}</span><span class="mono dim">{e.start === null ? 'All day' : (e.on === iso(new Date()) ? '' : 'Tmrw ') + hhmm(e.start)}</span></button>)}
+        {!!post.value?.unread && <button type="button" class="link" onClick={() => go('mail')}><span class="grow">Unread mail</span><span class="mono ion">{post.value.unread}</span></button>}<div style="height:16px" /></>}
       <h3>Recent conversations</h3>
-      {heads.value.slice(0, 3).map(c => <button type="button" class="link" key={c.id} onClick={() => show(c.id)}><span class="cut grow">{c.title}</span><span class="mono dim">{when(c.used)}</span></button>)}
+      {heads.value.slice(0, next.value.length ? 2 : 3).map(c => <button type="button" class="link" key={c.id} onClick={() => show(c.id)}><span class="cut grow">{c.title}</span><span class="mono dim">{when(c.used)}</span></button>)}
       <button type="button" class="link" onClick={() => { openChat.value = null; show(null) }}>New conversation</button></aside>
     <Command />
   </div>

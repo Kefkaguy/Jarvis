@@ -10,6 +10,8 @@ import { WindowBar } from './window'
 import { Home } from './pages/home'
 import { Chat } from './pages/chat'
 import { Memory } from './pages/memory'
+import { Calendar, Editor, loadNext } from './pages/calendar'
+import { loadPost, Mail, post } from './pages/mail'
 import { Connect, Importer, Music, Player, Queue } from './pages/music'
 import { Models } from './pages/models'
 import { System } from './pages/system'
@@ -17,7 +19,7 @@ import { Settings } from './pages/settings'
 import { setup, Welcome } from './pages/setup'
 import { signal } from '@preact/signals'
 
-const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['memory', 'Memory', 'memory', Memory], ['music', 'Music', 'music', Music], ['models', 'Models', 'models', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
+const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['calendar', 'Calendar', 'calendar', Calendar], ['mail', 'Mail', 'post', Mail], ['memory', 'Memory', 'memory', Memory], ['music', 'Music', 'music', Music], ['models', 'Models', 'models', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
 const paths = signal<any>(null)
 on('paths', p => { paths.value = p?.paths?.length ? p : null })
 
@@ -60,7 +62,7 @@ function App() {
       if (setup.value) return
       if (e.key === 'Escape' && !asked() && !palette.value) { if (paths.value) paths.value = null; else go('home') }
       if (!e.ctrlKey || e.altKey) return
-      const n = '1234567'.indexOf(e.key), k = e.code
+      const n = '123456789'.indexOf(e.key), k = e.code
       if (n >= 0) { e.preventDefault(); go(PAGES[n][0]) }
       if (k === 'KeyK') { e.preventDefault(); palette.value = !palette.value }
       if (k === 'KeyN') { e.preventDefault(); show(null) }
@@ -73,12 +75,12 @@ function App() {
   return <div class={`shell ${wide.value ? '' : 'slim'} ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
     <div class="rail"><div class="brand"><span class="grow">Jarvis</span>{wide.value && <IconButton icon="panel" label="Close the side panel (Ctrl B)" onClick={() => set('rail', false)} />}</div>
       {!wide.value && prefs.value.rail === false && <button type="button" class="nav" title="Open the side panel (Ctrl B)" aria-label="Open the side panel" onClick={() => set('rail', true)}><Icon name="panel" /></button>}
-      {PAGES.slice(0, 6).map(([k, n, i]) => <button type="button" class="nav" key={k} title={n} aria-current={page.value === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={i} /><span class="word">{n}</span>{k === 'models' && busy && <span class="count mono ion">{Math.floor(100 * install.value!.progress)}%</span>}</button>)}
+      {PAGES.slice(0, 8).map(([k, n, i]) => <button type="button" class="nav" key={k} title={n} aria-current={page.value === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={i} /><span class="word">{n}</span>{k === 'mail' && !!post.value?.unread && <span class="count mono ion">{post.value.unread}</span>}{k === 'models' && busy && <span class="count mono ion">{Math.floor(100 * install.value!.progress)}%</span>}</button>)}
       <div class="foot"><button type="button" class={'mic ' + s.wake} title={s.wake === 'off' ? 'Listen for Jarvis' : 'Stop listening'} onClick={() => act('mute')}><i /><span class="word">{{ on: 'Microphone on', starting: 'Starting', off: 'Microphone off' }[s.wake]}</span></button>
         <button type="button" class="nav" title="Settings" aria-current={page.value === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="settings" /><span class="word">Settings</span></button></div></div>
     <main style="position:relative;min-width:0" key={page.value}><Page /></main>
     <div style="position:absolute;left:var(--rail);right:0;bottom:0;top:0;pointer-events:none"><div style="display:contents"><div style="pointer-events:auto"><Player /></div><div style="pointer-events:auto"><Queue /><Found /></div></div></div>
-    <Importer /><Connect /><Dialogs /><Palette /><Toasts /></div>
+    <Importer /><Connect /><Editor /><Dialogs /><Palette /><Toasts /></div>
 }
 
 connect(() => {
@@ -92,6 +94,6 @@ connect(() => {
   addEventListener('resize', place)
   document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('.text,.md,input,textarea')) e.preventDefault() })
   render(<App />, document.getElementById('root')!)
-  loadPrefs(); loadParts(); loadHeads(); act('ready')
+  loadPrefs(); loadParts(); loadHeads(); loadNext(); loadPost(); act('ready')
   void memory
 })

@@ -251,10 +251,10 @@ def spoken(text):
     return _spoken(text, russian.chosen()) if len(text) < 60 else say(text)
 
 
-def transcribe(raw):
+def transcribe(raw, names=""):
     """(text, another reading of it or "")."""
     import hearing
-    return hearing.hear(raw) if hearing.available() else (whispered(raw), "")
+    return hearing.hear(raw, names) if hearing.available() else (whispered(raw), "")
 
 
 def whispered(raw, named=True):

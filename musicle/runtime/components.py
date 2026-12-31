@@ -169,6 +169,11 @@ def catalogue(engine="cuda"):
                       ("v3_e2e_ctc.int8.onnx", 224893347, "2e3fcb7a7b66030336fd10c2fcfb033bd1dc7e1bf238fe5cfd83b1d0cfc9d28e"),
                       ("v3_e2e_ctc_vocab.txt", 2007, "57e85ff18d746b7f29249859f94436d079bad0ee")], HOME / "hearing/russian"),
                   test="hearing", after=("libraries", "hearing-english", "voice-english"), licence="MIT"),
+        Component("hearing-best", "Qwen3-ASR 1.7B", "Hearing", "Hears better, above all accents, names and speech over music", "Q8_0",
+                  hub("ggml-org/Qwen3-ASR-1.7B-GGUF", "3b2c29585c2180452ccb14d3b6b58127f352400d", [
+                      ("Qwen3-ASR-1.7B-Q8_0.gguf", 2165035232, "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d"),
+                      ("mmproj-Qwen3-ASR-1.7B-Q8_0.gguf", 355709376, "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883")], HOME / "hearing/qwen"),
+                  required=False, after=("engine", "hearing-russian"), licence="Apache 2.0", needs="3 GB of video memory. Without it the two smaller models go on alone"),
         Component("wake", "Wake word", "Wake word", "Notices his name in any sentence, on this PC only", "Sherpa and openWakeWord",
                   [File("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
                         17626723, CACHE / "keywords.tar.bz2", "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a", keep=False)]

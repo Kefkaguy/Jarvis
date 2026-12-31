@@ -20,6 +20,9 @@
 | Web answers | `research.py` | Searching, reading pages, choosing passages, checking citations |
 | Pictures and screen | `look.py`, `sight.py` | Evidence before names, the window in front, unknown programs, diary notes |
 | Music taste | `taste.py`, `library.py`, `picker.py` | Genre, mood and energy of the library, picking from it |
+| Time and calendar | `clock.py`, `agenda.py` | Facts about now, events, tasks, day plans, reminders (calendar.sqlite) |
+| Mail | `mail.py` | Gmail over IMAP and SMTP, password locked with Windows' DPAPI |
+| Hearing | `ears.py`, `hearing.py` | Qwen3-ASR 1.7B on port 18783, with GigaAM and Parakeet as second opinion and stand-in |
 | Voice | `voice.py`, `russian.py`, `hearing.py`, `listener.py`, `sound.py` | Speaking, hearing, wake word, sentence pieces, frequency bands |
 | Memory | `src/bin/brain.rs`, `orb.py` | Notes, reminders, activity, taste, rows for the page |
 | Tools and permission | `agent.py`, `pc.py`, `screen.py`, `web.py`, `permissions.py` | Every tool asks `permissions.py` first |
@@ -50,6 +53,18 @@ There is one running conversation, `App.thread`, kept in `chats.py`. The command
 6. **Lasting facts**: 25 seconds after the last word a quiet call looks for things worth keeping in the user's own words (`chats.reflect`).
 
 The language server has four slots of 12,288 tokens: talking, tasks, looking and long answers, quiet work. Only the first two wait for each other.
+
+## Hearing
+
+`hearing.hear` asks Qwen3-ASR and the two small models at the same time. Qwen gets a list of names that may come up (`App.learn_names`: programs, songs, artists, appointments). Its reading comes first, the other one goes along as `also_heard`. The planner then writes `wants`, what was really said and meant, before it chooses an action. While music plays only the second around the name is sent, because the player is muted right after it.
+
+## Time and calendar
+
+The model never computes a date. It repeats the word for the day ("friday", "in 3 days", "the 14th of february"), and `agenda.which_day` finds the date. What he says about the calendar is built by `agenda.Words` from what was really written. Day plans come from the model as blocks, and code moves them around appointments. `clock.facts` and `clock.gap` give every prompt the time, the part of the day and how long ago something was said.
+
+## Mail
+
+The model reads mails without any tool in hand: it answers or writes a draft. Recipients come from the owner or from a sender line. Sending needs `told_to_send`, a separate check of the owner's own words, or the button.
 
 ## Music
 

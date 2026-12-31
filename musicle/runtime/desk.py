@@ -216,7 +216,7 @@ class Desk(Files):
         a = self.a
         vault, profile = a.brain.call("library"), a.brain.call("context", learn=False)
         chats = [a.chats.open(c["id"]) for c in a.chats.list(limit=10000)]
-        data = dict(profile=profile, memory=vault, conversations=chats, votes=[dict(v) for v in lib.preferences(a.listener)])
+        data = dict(profile=profile, memory=vault, conversations=chats, calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
         return self.save("Jarvis export.json", json.dumps(data, indent=1, ensure_ascii=False, default=str))
 
     # --- files for conversations

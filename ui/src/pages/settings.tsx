@@ -8,7 +8,7 @@ import { ask, Button, complain, Group, Range, Segments, Switch, toast } from '..
 const Set = ({ title, about, children }: { title: string; about?: string; children: ComponentChildren }) => <div class="item"><div class="grow"><div>{title}</div>{about && <div class="sub">{about}</div>}</div>{children}</div>
 const Flag = ({ k, title, about, off }: { k: string; title: string; about?: string; off?: boolean }) => <Set title={title} about={about}><Switch label={title} on={!!prefs.value[k]} disabled={off} change={v => set(k, v)} /></Set>
 const TABS = ['Voice', 'Listening', 'Personality', 'Appearance', 'Performance', 'Privacy', 'Permissions', 'Shortcuts', 'Updates'] as const
-export const SHORTCUTS: [string, string][] = [['Ctrl K', 'Search pages and commands'], ['Ctrl 1 – 7', 'Go to a page'], ['Ctrl N', 'New conversation'], ['Ctrl M', 'Microphone on or off'], ['Ctrl B', 'Close or open the side panels'], ['Esc', 'Close, or back to the command centre'], ['Ctrl Alt J', 'Talk to Jarvis from any program, if switched on']]
+export const SHORTCUTS: [string, string][] = [['Ctrl K', 'Search pages and commands'], ['Ctrl 1 – 9', 'Go to a page'], ['Ctrl N', 'New conversation'], ['Ctrl M', 'Microphone on or off'], ['Ctrl B', 'Close or open the side panels'], ['Esc', 'Close, or back to the command centre'], ['Ctrl Alt J', 'Talk to Jarvis from any program, if switched on']]
 
 export function Settings() {
   const [tab, open] = useState<typeof TABS[number]>('Voice'), p = prefs.value, [voices, hear] = useState<any>(null), [about, load] = useState<any>(null), [allowed, permit] = useState<any[]>([])

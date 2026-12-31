@@ -1,5 +1,8 @@
 """Conversations, backups and the bridge, with a pretend model and throwaway folders."""
+from datetime import date, datetime, timedelta
+from email.message import EmailMessage
 from pathlib import Path
+import io
 import json
 import os
 import sys
@@ -7,17 +10,24 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 import zipfile
 from contextlib import nullcontext
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
+import numpy as np
+import agenda
 import chats
+import clock
 import conversation
+import ears
+import hearing
 import library
 import localai
 import look
+import mail
 import research
 import rpc
 import taste
@@ -67,7 +77,7 @@ class Conversations(unittest.TestCase):
         self.finished.clear()
         with patch.object(conversation.local, "post", lambda *a, **k: self.sent.append(k["json"]) or Answer(words, wait)), \
              patch.object(conversation, "turn", lambda *a, **k: json.dumps(dict(
-                 kind="deed" if deed else kind, request=text, queries=["query"] if kind == "search" else []))):
+                 kind="deed" if deed else kind, about="world", about_picture=False, request=text, queries=["query"] if kind == "search" else []))):
             self.sent = []
             done = self.chats.send(text, **more)
             if not deed:
@@ -171,6 +181,115 @@ class Conversations(unittest.TestCase):
         self.chats.spoken = lambda: False
         self.chats.tidy()
         self.assertEqual(self.chats.list(), [])
+
+
+class Time(unittest.TestCase):
+    now = datetime(2026, 12, 31, 11, 30)        # a Thursday
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.enterContext(patch.object(agenda, "DB", self.root / "calendar.sqlite"))
+        self.book = agenda.Agenda()
+        self.addCleanup(self.book.close)
+
+    def day(self, day="not_said", number=0, month=0, of_next_week=False, start=None):
+        return agenda.which_day(dict(day=day, number=number, month=month, of_next_week=of_next_week), self.now, start).isoformat()
+
+    def test_days_as_people_name_them(self):
+        self.assertEqual(self.day("monday"), "2027-01-04")
+        self.assertEqual(self.day("thursday"), "2027-01-07")
+        self.assertEqual(self.day("wednesday", of_next_week=True), "2027-01-06")
+        self.assertEqual(self.day("day_after_tomorrow"), "2027-01-02")
+        self.assertEqual(self.day("date", 14, 2), "2027-02-14")
+        self.assertEqual(self.day("date", 31), "2026-12-31")
+        self.assertEqual(self.day("in_days", 3), "2027-01-03")
+        self.assertEqual(self.day(start=18 * 60), "2026-12-31")
+        self.assertEqual(self.day(start=20 * 60), "2026-12-31")
+
+    def test_repeating_and_leaving_out(self):
+        key = self.book.save("Gym", "2027-01-01", "19:00", 90, repeat="weekly")
+        first, last = date(2027, 1, 1), date(2027, 1, 31)
+        self.assertEqual([e["on"] for e in self.book.between(first, last)], ["2027-01-01", "2027-01-08", "2027-01-15", "2027-01-22", "2027-01-29"])
+        self.book.remove(key, "2027-01-08")
+        self.assertEqual(len(self.book.between(first, last)), 4)
+        with self.assertRaises(rpc.Problem):
+            self.book.save("Nothing", "2027-02-30")
+
+    def test_a_plan_never_covers_an_appointment(self):
+        tomorrow = date.today() + timedelta(1)
+        self.book.save("Dentist", tomorrow.isoformat(), "11:00", 60)
+        blocks = [dict(start="10:30", minutes=60, title="Write the script", kind="focus", task=0), dict(start="11:00", minutes=60, title="Dentist visit", kind="errand", task=0),
+                  dict(start="12:00", minutes=60, title="Lunch", kind="meal", task=99)]
+        with patch.object(conversation, "turn", lambda *a, **k: json.dumps(dict(begins="10:00", blocks=blocks))):
+            out = self.book.plan(tomorrow.isoformat(), "work")
+        self.assertEqual([(b["start"], b["title"]) for b in out["blocks"]], [("12:00", "Write the script"), ("13:00", "Lunch")])
+        taken = sorted((e["start"], e["start"] + e["minutes"]) for e in self.book.between(tomorrow, tomorrow))
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(taken, taken[1:])))
+
+    def test_reminds_once(self):
+        soon = datetime.now() + timedelta(minutes=10)
+        self.book.save("Call", soon.date().isoformat(), soon.hour * 60 + soon.minute, 30)
+        self.assertEqual(self.book.due()["title"], "Call")
+        self.assertIsNone(self.book.due())
+
+    def test_time_in_words(self):
+        self.assertEqual(clock.span(65 * 60), "1 hour 5 minutes")
+        self.assertIn("later", clock.gap(0.0, 7200.0))
+        self.assertEqual(clock.gap(0.0, 60.0), "")
+        self.assertIn("new_year", clock.facts(self.now))
+        words = agenda.Words(False, self.now)
+        self.assertEqual((words.time(15 * 60), words.time(11 * 60 + 30), words.day(date(2027, 1, 4))), ("3 pm", "11:30 am", "on Monday"))
+
+
+class Letters(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        self.enterContext(patch.object(mail, "FILE", self.root / "mail.json"))
+        self.post = mail.Mail(lambda *a: None)
+
+    def test_the_password_is_locked(self):
+        with patch.object(mail.Mail, "login", staticmethod(lambda a, p: Mock())):
+            self.post.connect("me@gmail.com", "abcd efgh ijkl mnop")
+        self.assertNotIn("abcdefgh", (self.root / "mail.json").read_text())
+        self.assertEqual(self.post.account(), ("me@gmail.com", "abcdefghijklmnop"))
+        with self.assertRaises(rpc.Problem):
+            self.post.connect("me@gmail.com", "my normal password 1")
+
+    def test_nothing_is_sent_in_doubt(self):
+        self.post.connected = lambda: True
+        self.post.pending = dict(to="a@b.c", subject="Hi", body="Hello", answers=None)
+        self.post.send = Mock(return_value="a@b.c")
+        self.post.rewrite = Mock(return_value=dict(reply="Changed."))
+        want = dict(understood="", op="send", query="", count=1, to="", reply=False, again=False)
+        for decision, sent in (("change it first", 0), ("talks about something else", 0), ("send it now", 1)):
+            with patch.object(conversation, "turn", lambda task, *a, d=decision, **k: json.dumps(want if task is mail.WANT else dict(in_other_words="", decision=d))):
+                self.post.handle("make it shorter")
+            self.assertEqual(self.post.send.call_count, sent)
+
+    def test_only_the_words_of_a_mail(self):
+        m = EmailMessage()
+        m.set_content("<style>p{}</style><p>Your order</p><img src='https://track.example/x.png'><script>x()</script>", subtype="html")
+        self.assertEqual(mail.plain(m), "Your order")
+
+
+class Ears(unittest.TestCase):
+    def test_what_does_not_count(self):
+        names = "Jarvis, Steam, SEREBRO, IOWA"
+        self.assertTrue(ears.parroted("Jarvis, Steam, SEREBRO, IOWA", names))
+        self.assertFalse(ears.parroted("Jarvis, open Steam.", names))
+        self.assertFalse(ears.usable("難しく言い出せ。"))
+        self.assertTrue(ears.usable("Включи Steam, please"))
+
+    def test_the_small_models_stand_in(self):
+        x = np.sin(np.arange(16000) / 9) * 9000
+        out = io.BytesIO()
+        with wave.open(out, "wb") as f:
+            f.setparams((1, 2, 16000, 0, "NONE", "NONE")), f.writeframes(x.astype("<i2").tobytes())
+        with patch.object(hearing, "available", lambda: True), patch.object(hearing, "small", lambda x: ("Jarvis stopped the music.", "")), patch.object(ears, "ready", lambda: True):
+            with patch.object(ears, "hear", lambda raw, names: "Jarvis, stop the music."):
+                self.assertEqual(hearing.hear(out.getvalue()), ("Jarvis, stop the music.", "Jarvis stopped the music."))
+            with patch.object(ears, "hear", side_effect=ValueError("no room")):
+                self.assertEqual(hearing.hear(out.getvalue()), ("Jarvis stopped the music.", ""))
 
 
 class Research(unittest.TestCase):
@@ -333,7 +452,7 @@ class Permissions(unittest.TestCase):
         import agent
         tools = {s["properties"]["tool"]["const"] for s in agent.STEP["anyOf"]}
         self.assertEqual(tools - set(self.p.OF), {"music", "ask", "finish"})
-        self.assertLessEqual(set(self.p.OF), tools)
+        self.assertLessEqual(set(self.p.OF) - {"calendar", "mail"}, tools)      # those two have their own service
 
     def test_never_and_ask_are_enforced(self):
         import agent

@@ -13,7 +13,7 @@ from assets import HOME
 from rpc import method
 from speeds import speeds
 
-PORTS = dict(language=18781, pointing=18782, speech=int(os.getenv("DJK_PORT", "8778")))
+PORTS = dict(language=18781, pointing=18782, hearing=18783, speech=int(os.getenv("DJK_PORT", "8778")))
 OURS = {"llama-server.exe", "brain.exe", "node.exe", "python.exe", "pythonw.exe", "qtwebengineprocess.exe"}
 
 
@@ -75,6 +75,8 @@ class Monitor:
 
     def role(self, p, name):
         if name == "llama-server.exe":
+            if str(PORTS["hearing"]) in p.cmdline():
+                return "Hearing model"
             return "Pointing model" if str(PORTS["pointing"]) in p.cmdline() else "Language model"
         if name in ("python.exe", "pythonw.exe"):
             line = " ".join(p.cmdline())

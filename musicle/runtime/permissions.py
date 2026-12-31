@@ -13,6 +13,8 @@ GROUPS = dict(
     files=("Change files", "Creates, moves, renames and deletes. Deleted files go to the Recycle Bin",
            {"create_folder", "write_file", "add_to_file", "move", "copy", "delete"}),
     online=("Search the internet", "Looks things up, reads pages and checks the weather", {"search", "read_page", "weather"}),
+    calendar=("Keep the calendar", "Adds, moves and removes what is in his own calendar on this PC", {"calendar"}),
+    mail=("Use Gmail", "Reads your mail and writes drafts once you connect it. A mail is only sent when you say so", {"mail"}),
     power=("Control the PC", "Sound, lock, sleep and shut down. Shutting down can be cancelled for 30 seconds", {"system"}),
 )
 OF = {tool: group for group, (_, _, tools) in GROUPS.items() for tool in tools}

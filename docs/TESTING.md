@@ -21,6 +21,21 @@ Measured on 31 December 2026 with Qwen3.5 9B on an RTX card, 65 to 70 tokens a s
 
 Mood and genre come from a language model that knows artists and titles, it does not hear the songs. Some judgements will be wrong. "Not for me" keeps a song away.
 
+## Hearing, time and mail, 3.1
+
+Made recordings, not a real microphone: 26 orders in quiet, and again with singing that stops shortly after the name.
+
+| Wrong words | Before | Now |
+|---|---|---|
+| English, quiet | 27 % | 8 % |
+| English, music fading | 45 % | 20 % |
+| Russian, quiet | 10 % | 10 % |
+| Russian, music fading | 39 % | 14 % |
+| English read by a Russian voice, quiet | 64 % | 57 % |
+| English read by a Russian voice, music fading | 58 % | 80 %, the old reading goes along as a second opinion |
+
+"Jarvis, stop the music" was written as "Jarvis stopped the music" before. 0.13 s per sentence. 16 misheard or short orders: 15 lead to the intended action, the other one to a right answer. 18 wishes about days and times: 18 right. 15 answers to "shall I send it": 15 right. Mail was tried with invented mails only.
+
 ## Installation
 
 | Check | Result |

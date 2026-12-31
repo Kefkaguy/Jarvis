@@ -1,6 +1,7 @@
-"""Speech to text on the processor: GigaAM v3 for Russian, Parakeet v3 for English.
+"""Speech to text. Qwen3-ASR (ears.py) has the first word when the graphics card has room for it. Two small models on the processor
+give the second opinion and stand in for it: GigaAM v3 for Russian, Parakeet v3 for English.
 
-Both listen to every sentence, which takes about a tenth of a second and no video memory. Parakeet hears which
+Both small ones listen to every sentence, which takes about a tenth of a second and no video memory. Parakeet hears which
 language it is. Russian is then taken from GigaAM, which knows nothing else and hears it far better. The other
 reading is passed along, because the two misspell names in different ways.
 GigaAM v3 (Sber, MIT). Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0). ONNX files by istupakov.
@@ -12,6 +13,7 @@ import io
 import re
 import wave
 import numpy as np
+import ears
 from assets import HOME
 
 FOLDER = HOME / "hearing"
@@ -20,6 +22,7 @@ REPOS = dict(russian=("istupakov/gigaam-v3-onnx", "7f6d12bba540bd0b3bb1c198ad18d
              english=("istupakov/parakeet-tdt-0.6b-v3-onnx", "14bad591109f9512ad41f964d38c55b3c5d4a67e",
                       ("config.json", "decoder_joint-model.int8.onnx", "encoder-model.int8.onnx", "vocab.txt")))
 _pool = ThreadPoolExecutor(2, thread_name_prefix="hearing")
+_large = ThreadPoolExecutor(1, thread_name_prefix="ears")
 
 
 @lru_cache(2)
@@ -41,6 +44,11 @@ def warm():
     quiet = np.random.default_rng(0).normal(0, .001, 16000).astype("f")
     for which in REPOS:
         model(which).recognize(quiet, sample_rate=16000)
+    if ears.ready():
+        try:
+            ears.hear(as_wav(quiet))
+        except Exception as problem:
+            print("Better ears not started:", type(problem).__name__, str(problem)[:120])
 
 
 def samples(raw):
@@ -70,17 +78,38 @@ def mended(russian, english):
     return " ".join(out)
 
 
-def hear(raw):
-    """(what was said, the other reading when it differs)."""
-    x = samples(raw)
+def as_wav(x):
+    """Loud enough and clean, the way every model likes it."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", "NONE"))
+        f.writeframes((x * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def small(x):
+    """(text, other reading) from the two small models on the processor."""
     first, second = (_pool.submit(model(which).recognize, x, sample_rate=16000) for which in ("english", "russian"))
     english, russian = first.result().strip(), second.result().strip()
     letters = re.findall("[a-zа-яё]", english.lower())
     if letters and sum("а" <= c <= "я" or c == "ё" for c in letters) > len(letters) / 2 or not letters:
-        text, other = mended(russian, english), english
-    else:
-        text, other = english, ""
+        return mended(russian, english), english
+    return english, ""
+
+
+def hear(raw, names=""):
+    """(what was said, another reading when it differs). names are words that may well come up."""
+    x = samples(raw)
     plain = lambda t: re.sub(r"[\W_]+", " ", t.lower()).strip()
+    best = _large.submit(ears.hear, as_wav(x), names) if ears.ready() else None
+    text, other = small(x) if available() else ("", "")
+    if best:
+        try:
+            heard = best.result(timeout=9)
+            if plain(heard) and ears.usable(heard):
+                text, other = heard, text
+        except Exception as problem:        # the small models have the words already
+            print("Better ears not ready:", type(problem).__name__, str(problem)[:120])
     if not plain(text):
         raise ValueError("No words detected")
     return text, other if plain(other) != plain(text) else ""

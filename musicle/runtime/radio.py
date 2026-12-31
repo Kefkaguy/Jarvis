@@ -55,6 +55,7 @@ def attach(app, ns):
     lock = ns["lock"]
     get = ns["get"]
 
+    from urllib.parse import unquote
     from voice import spoken, transcribe
 
     @app.post("/v1/assistant/speak")
@@ -72,7 +73,7 @@ def attach(app, ns):
                 raise HTTPException(413, "Recording too large")
             body.extend(chunk)
         try:
-            text, other = await run_in_threadpool(transcribe, bytes(body))
+            text, other = await run_in_threadpool(transcribe, bytes(body), unquote(request.headers.get("X-Names", ""))[:1500])
             return dict(request=text, also=other)
         except ValueError as e:
             raise HTTPException(422, str(e))
