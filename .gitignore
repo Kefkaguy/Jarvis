@@ -1,0 +1,14 @@
+/target
+/dist/
+.ruff_cache/
+__pycache__/
+.venv/
+graphify-out/
+*.sqlite*
+*.pt
+*.bin
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.safetensors
