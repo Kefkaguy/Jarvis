@@ -1,5 +1,5 @@
-"""Speech to text. Qwen3-ASR (ears.py) has the first word when the graphics card has room for it. Two small models on the processor
-give the second opinion and stand in for it: GigaAM v3 for Russian, Parakeet v3 for English.
+"""Speech to text by several listeners at once. Qwen3-ASR (ears.py) is best at Russian, names and clear English, Cohere Transcribe
+(accents.py) at English with an accent. settle() decides whom to believe. Two small models on the processor help with that and stand in for both: GigaAM v3 for Russian, Parakeet v3 for English.
 
 Both small ones listen to every sentence, which takes about a tenth of a second and no video memory. Parakeet hears which
 language it is. Russian is then taken from GigaAM, which knows nothing else and hears it far better. The other
@@ -11,8 +11,10 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 import io
 import re
+import threading
 import wave
 import numpy as np
+import accents
 import ears
 from assets import HOME
 
@@ -23,6 +25,8 @@ REPOS = dict(russian=("istupakov/gigaam-v3-onnx", "7f6d12bba540bd0b3bb1c198ad18d
                       ("config.json", "decoder_joint-model.int8.onnx", "encoder-model.int8.onnx", "vocab.txt")))
 _pool = ThreadPoolExecutor(2, thread_name_prefix="hearing")
 _large = ThreadPoolExecutor(1, thread_name_prefix="ears")
+_accents = ThreadPoolExecutor(1, thread_name_prefix="accents")
+ALIKE = .6          # how much two Russian readings must agree, measured on recordings
 
 
 @lru_cache(2)
@@ -49,6 +53,9 @@ def warm():
             ears.hear(as_wav(quiet))
         except Exception as problem:
             print("Better ears not started:", type(problem).__name__, str(problem)[:120])
+    later = threading.Timer(50, accents.ready)      # the language model takes its place on the card first
+    later.daemon = True
+    later.start()
 
 
 def samples(raw):
@@ -97,19 +104,46 @@ def small(x):
     return english, ""
 
 
+def cyrillic(text):
+    letters = [c for c in text.lower() if c.isalpha()]
+    return bool(letters) and sum("а" <= c <= "я" or c == "ё" for c in letters) > len(letters) / 2
+
+
+def settle(large, little, english):
+    """(what was said, second opinion) from up to three readings: Qwen, the small models, and Cohere, which knows no Russian.
+
+    Accented English comes out of the first two as Russian nonsense, and each writes another nonsense. Real Russian they write alike. That
+    tells the languages apart."""
+    flat = lambda t: re.sub(r"[\W_]+", "", t.lower())
+    if not flat(large):
+        # Without Qwen the small models decide the language, and Cohere is better at everything that is not Russian.
+        return (english, little) if flat(english) and not cyrillic(little) else (little, english)
+    if not flat(english):
+        return large, little
+    if cyrillic(large) and not (cyrillic(little) and SequenceMatcher(None, flat(large), flat(little)).ratio() >= ALIKE):
+        return english, large
+    return large, english
+
+
 def hear(raw, names=""):
     """(what was said, another reading when it differs). names are words that may well come up."""
     x = samples(raw)
     plain = lambda t: re.sub(r"[\W_]+", " ", t.lower()).strip()
-    best = _large.submit(ears.hear, as_wav(x), names) if ears.ready() else None
-    text, other = small(x) if available() else ("", "")
-    if best:
+    large = _large.submit(ears.hear, as_wav(x), names) if ears.ready() else None
+    accented = _accents.submit(accents.hear, x) if accents.ready() else None
+    little, spare = small(x) if available() else ("", "")
+
+    def told(job):
         try:
-            heard = best.result(timeout=9)
-            if plain(heard) and ears.usable(heard):
-                text, other = heard, text
-        except Exception as problem:        # the small models have the words already
-            print("Better ears not ready:", type(problem).__name__, str(problem)[:120])
+            text = job.result(timeout=9) if job else ""
+            return text if ears.usable(text) else ""
+        except Exception as problem:        # the others have the words already
+            print("One listener is out:", type(problem).__name__, str(problem)[:120])
+            return ""
+    text, other = settle(told(large), little, told(accented))
+    other = other or spare
+    if not plain(text):
+        text, other = other, ""
     if not plain(text):
         raise ValueError("No words detected")
     return text, other if plain(other) != plain(text) else ""

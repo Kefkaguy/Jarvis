@@ -36,6 +36,21 @@ Made recordings, not a real microphone: 26 orders in quiet, and again with singi
 
 "Jarvis, stop the music" was written as "Jarvis stopped the music" before. 0.13 s per sentence. 16 misheard or short orders: 15 lead to the intended action, the other one to a right answer. 18 wishes about days and times: 18 right. 15 answers to "shall I send it": 15 right. Mail was tried with invented mails only.
 
+## Cohere Transcribe 2.0, 3.2
+
+Same recordings. Wrong words, and orders without any mistake. The last column is `hearing.settle`, worked out from the readings of the first two.
+
+| | Qwen3-ASR | Cohere | Both together |
+|---|---|---|---|
+| English, quiet | 8 %, 7 of 10 | 22 %, 5 of 10 | 8 %, 7 of 10 |
+| English, music fading | 20 %, 6 of 10 | 25 %, 5 of 10 | 20 %, 6 of 10 |
+| Russian accent, quiet | 55 %, 4 of 10 | 20 %, 7 of 10 | 37 %, 6 of 10 |
+| Russian accent, music fading | 88 %, 1 of 10 | 49 %, 3 of 10 | 46 %, 3 of 10 |
+| Russian, quiet | 6 %, 5 of 6 | knows no Russian | 10 %, 4 of 6 |
+| Russian, music fading | 19 %, 3 of 6 | knows no Russian | 14 %, 4 of 6 |
+
+Cohere took 0.4 s per sentence here, Qwen 0.17 s. Both beside the language model need 14.4 GB of a 16 GB card. The accent is a Russian computer voice reading English, so a real one should do better. The finished combination has not run inside Jarvis yet.
+
 ## Installation
 
 | Check | Result |

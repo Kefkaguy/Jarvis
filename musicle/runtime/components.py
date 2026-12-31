@@ -174,6 +174,14 @@ def catalogue(engine="cuda"):
                       ("Qwen3-ASR-1.7B-Q8_0.gguf", 2165035232, "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d"),
                       ("mmproj-Qwen3-ASR-1.7B-Q8_0.gguf", 355709376, "24eaf9a96fa94fe36ed0c1de68d44cccdb3f2229ee614e5b1b5bab951bc37883")], HOME / "hearing/qwen"),
                   required=False, after=("engine", "hearing-russian"), licence="Apache 2.0", needs="3 GB of video memory. Without it the two smaller models go on alone"),
+        Component("hearing-accents", "Cohere Transcribe 2.0", "Hearing", "Hears English with an accent far better. Knows no Russian, so it works beside the others", "Q8_0",
+                  hub("handy-computer/cohere-transcribe-2.0-gguf", "c5ee570b152bafdede71a08da15a10526d889209", [
+                      ("cohere-transcribe-2.0-Q8_0.gguf", 2352361856, "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca")], HOME / "hearing/cohere")
+                  + [File("https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/" + n, size, CACHE / n, digest, keep=False) for n, size, digest in (
+                      ("transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz", 18044508, "d30604227513b5b6545544940806379b5d4e2349efd47265d4db6611cdab453f"),
+                      ("transcribe_cpp-0.6.0-py3-none-any.whl", 53215, "ff3d52a1ae704163a5340ff19c92842b8a9906ca44e1d87e4c5c2178b596d85f"))],
+                  marks=(HOME / "hearing/cohere/engine/transcribe.dll", HOME / "hearing/cohere/engine/transcribe_cpp/__init__.py"), step="accents",
+                  required=False, after=("libraries", "hearing-russian"), licence="Apache 2.0, engine MIT", needs="3 GB of video memory", space=70_000_000),
         Component("wake", "Wake word", "Wake word", "Notices his name in any sentence, on this PC only", "Sherpa and openWakeWord",
                   [File("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
                         17626723, CACHE / "keywords.tar.bz2", "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a", keep=False)]

@@ -17,13 +17,14 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json")
 NOTES = [
+    dict(version="3.2.0", title="Hears your accent", items=["Cohere Transcribe 2.0 listens along and is believed for English with an accent", "Russian, names and clear English stay with Qwen3-ASR"]),
     dict(version="3.1.0", title="Better ears, a calendar and Gmail", items=[
         "A much better listening model that knows the names of your programs, songs and appointments",
         "Misheard orders are repaired before he acts, and yes does what he offered",

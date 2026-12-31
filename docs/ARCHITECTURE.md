@@ -56,7 +56,7 @@ The language server has four slots of 12,288 tokens: talking, tasks, looking and
 
 ## Hearing
 
-`hearing.hear` asks Qwen3-ASR and the two small models at the same time. Qwen gets a list of names that may come up (`App.learn_names`: programs, songs, artists, appointments). Its reading comes first, the other one goes along as `also_heard`. The planner then writes `wants`, what was really said and meant, before it chooses an action. While music plays only the second around the name is sent, because the player is muted right after it.
+`hearing.hear` asks Qwen3-ASR and the two small models at the same time. Qwen gets a list of names that may come up (`App.learn_names`: programs, songs, artists, appointments). Cohere Transcribe (`accents.py`, transcribe.cpp in the speech service) reads the same sentence as English. `settle` believes Qwen for clear English and for Russian that the small models confirm, otherwise Cohere. The other reading goes along as `also_heard`. The planner then writes `wants`, what was really said and meant, before it chooses an action. While music plays only the second around the name is sent, because the player is muted right after it.
 
 ## Time and calendar
 

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -280,12 +281,39 @@ class Ears(unittest.TestCase):
         self.assertFalse(ears.usable("難しく言い出せ。"))
         self.assertTrue(ears.usable("Включи Steam, please"))
 
+    def test_whom_to_believe(self):
+        settle = hearing.settle
+        # Two different kinds of Russian nonsense mean accented English.
+        self.assertEqual(settle("Вот изон майкелендер. Tomorrow.", "What is on my calendar tomorrow?", "What is on my calendar tomorrow?")[0], "What is on my calendar tomorrow?")
+        self.assertEqual(settle("Джарвис, выключи музыку.", "Джарвис, выключи музыку", "Jarvis, we could see muzzy go."), ("Джарвис, выключи музыку.", "Jarvis, we could see muzzy go."))
+        self.assertEqual(settle("Remind me to call Artyom at six.", "", "Remind me to call RTM at 6.")[0], "Remind me to call Artyom at six.")
+        self.assertEqual(settle("", "Jarvis stopped the music.", "Jarvis, stop the music.")[0], "Jarvis, stop the music.")
+        self.assertEqual(settle("", "Выключи музыку.", "We could see muzzy go.")[0], "Выключи музыку.")
+        self.assertEqual(settle("Play a song.", "Play song.", ""), ("Play a song.", "Play song."))
+
+    def test_the_accent_engine_is_unpacked(self):
+        import setup_steps
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
+        with tarfile.open(root / "e.tgz", "w:gz") as t:
+            for name in ("x/transcribe.dll", "x/ggml.dll", "x/../../evil.dll", "x/readme.txt"):
+                info = tarfile.TarInfo(name)
+                info.size = 2
+                t.addfile(info, io.BytesIO(b"MZ"))
+        with zipfile.ZipFile(root / "w.whl", "w") as z:
+            z.writestr("transcribe_cpp/__init__.py", ""), z.writestr("../bad.py", "")
+        part = Mock(files=[Mock(keep=True), Mock(keep=False, dest=root / "e.tgz"), Mock(keep=False, dest=root / "w.whl")])
+        with patch.object(setup_steps, "HOME", root):
+            setup_steps.do_accents(part, lambda *a: None)
+        self.assertEqual(sorted(p.name for p in (root / "hearing/cohere/engine").iterdir()), ["evil.dll", "ggml.dll", "transcribe.dll", "transcribe_cpp"])
+        self.assertFalse((root.parent / "evil.dll").exists() or (root / "bad.py").exists())
+
     def test_the_small_models_stand_in(self):
         x = np.sin(np.arange(16000) / 9) * 9000
         out = io.BytesIO()
         with wave.open(out, "wb") as f:
             f.setparams((1, 2, 16000, 0, "NONE", "NONE")), f.writeframes(x.astype("<i2").tobytes())
-        with patch.object(hearing, "available", lambda: True), patch.object(hearing, "small", lambda x: ("Jarvis stopped the music.", "")), patch.object(ears, "ready", lambda: True):
+        with patch.object(hearing, "available", lambda: True), patch.object(hearing, "small", lambda x: ("Jarvis stopped the music.", "")), patch.object(ears, "ready", lambda: True), \
+             patch.object(hearing.accents, "ready", lambda: False):
             with patch.object(ears, "hear", lambda raw, names: "Jarvis, stop the music."):
                 self.assertEqual(hearing.hear(out.getvalue()), ("Jarvis, stop the music.", "Jarvis stopped the music."))
             with patch.object(ears, "hear", side_effect=ValueError("no room")):

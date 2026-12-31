@@ -223,6 +223,28 @@ def test_hearing(part):
     return None if "system" in heard.lower() else f"Speech was not recognised, heard “{heard[:60]}”"
 
 
+def do_accents(part, report):
+    """The engine that runs Cohere: a few libraries and its Python side, both checked before."""
+    report("extracting")
+    fresh = HOME / "hearing/cohere/engine.part"
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.mkdir(parents=True)
+    pack, wheel = (f.dest for f in part.files if not f.keep)
+    with tarfile.open(pack, "r:gz") as whole:
+        for m in whole.getmembers():
+            name = Path(m.name).name
+            if m.isfile() and (name.endswith(".dll") or name == "contract.json"):
+                (fresh / name).write_bytes(whole.extractfile(m).read())
+    with zipfile.ZipFile(wheel) as whole:
+        for name in whole.namelist():
+            if re.fullmatch(r"transcribe_cpp/\w+\.py", name):
+                (fresh / "transcribe_cpp").mkdir(exist_ok=True)
+                (fresh / name).write_bytes(whole.read(name))
+    if not (fresh / "transcribe.dll").exists() or not (fresh / "transcribe_cpp/__init__.py").exists():
+        raise Failure("The listening engine is incomplete.", "Retry to download it again.")
+    swap(fresh, HOME / "hearing/cohere/engine")
+
+
 def do_wake(part, report):
     report("extracting")
     folder = HOME / "wake"
