@@ -26,3 +26,31 @@ Working branch `jarvis-2`. The first commit is the untouched 0.3.1 app. Status w
 | Long replies are synthesised whole before the first word | Speak sentence by sentence, same voice |
 | Settings and small inputs are old Qt dialogs | In-app pages |
 | No view of what is running | System monitor with measured values |
+
+## Progress
+
+| Phase | State |
+|---|---|
+| Discovery | done, above |
+| Architecture, registry, bridge | done, `docs/ARCHITECTURE.md` |
+| Design system, core, components | done, `ui/src` |
+| Launcher: detection, recommendation, downloads, verification, diagnostics | done |
+| Application: command, conversations, memory, music, models, system, settings | done |
+| Integration with voice, memory, tools, permissions | done |
+| Speed | done, `docs/TESTING.md` |
+| Packaging | done, `dist/Jarvis-Setup.exe`, unsigned |
+| Visual refinement from screenshots | done, three rounds |
+
+## Decisions
+
+- PySide6 stays, see the architecture document.
+- Deleting stays without a question by default, because it goes to the Recycle Bin and the owner asked for that. Permissions can be set to Ask or Never per kind of action.
+- The standard language model stays at the version all prompts were tested with. Added models can be updated.
+- Reading the uncensored list is optional and never the recommendation.
+
+## Open
+
+- A release server. Updates come from a file, or from an address the owner enters.
+- A code signature. Windows warns about the unsigned setup file.
+- Echo cancellation. Jarvis ignores his own name while he speaks, but with loud speakers a headset is better.
+- Not possible here: AMD and Intel cards, Windows 10, high-density displays on real hardware, the F5 voice (gated files).

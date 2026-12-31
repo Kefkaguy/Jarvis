@@ -53,12 +53,14 @@ class Chats:
             create table if not exists chats(id text primary key, title text not null, made real not null, used real not null);
             create table if not exists messages(id text primary key, chat text not null references chats(id) on delete cascade,
                 role text not null, body text not null, files text not null default '[]', facts text not null default '{}', at real not null);
-            create index if not exists by_chat on messages(chat, at);""")
+            create index if not exists by_chat on messages(chat);""")
         self.tidy()
 
     def tidy(self):
         if days := self.keep():
             self.write("delete from chats where used<?", time.time() - days * 86400)
+
+    # Messages are ordered by rowid. Two of them can share a time stamp, because Windows' clock moves in steps.
 
     def write(self, sql, *values):
         with self.lock, self.db:
@@ -80,11 +82,11 @@ class Chats:
     def list(self, query="", limit=200):
         if query.strip():
             wanted = "%" + re.sub(r"([%_\\])", r"\\\1", query.strip()) + "%"
-            found = self.rows("""select c.id,c.title,c.used,(select body from messages m where m.chat=c.id and body like ?1 escape '\\' order by at limit 1)
+            found = self.rows("""select c.id,c.title,c.used,(select body from messages m where m.chat=c.id and body like ?1 escape '\\' order by rowid limit 1)
                 from chats c where c.title like ?1 escape '\\' or exists(select 1 from messages m where m.chat=c.id and body like ?1 escape '\\')
                 order by c.used desc limit ?2""", wanted, limit)
         else:
-            found = self.rows("""select c.id,c.title,c.used,(select body from messages m where m.chat=c.id order by at desc limit 1)
+            found = self.rows("""select c.id,c.title,c.used,(select body from messages m where m.chat=c.id order by rowid desc limit 1)
                 from chats c order by c.used desc limit ?""", limit)
         return [dict(id=i, title=t, used=u, last=excerpt(b or "", query)) for i, t, u, b in found]
 
@@ -98,7 +100,7 @@ class Chats:
     def messages(self, chat):
         return [dict(id=i, role=r, body=b, files=[dict(name=f["name"], kind=f["kind"], size=f.get("size")) for f in json.loads(f_)],
                      facts=json.loads(x), at=a)
-                for i, r, b, f_, x, a in self.rows("select id,role,body,files,facts,at from messages where chat=? order by at", chat)]
+                for i, r, b, f_, x, a in self.rows("select id,role,body,files,facts,at from messages where chat=? order by rowid", chat)]
 
     @method
     def rename(self, chat, title):
@@ -165,11 +167,11 @@ class Chats:
         """Drop the last answer and write another one."""
         if chat in self.running:
             raise Problem("Jarvis is still answering.")
-        last = self.rows("select id,role,at from messages where chat=? order by at desc", chat)
+        last = self.rows("select id,role,rowid from messages where chat=? order by rowid desc", chat)
         asked = next((m for m in last if m[1] == "user"), None)
         if not asked:
             raise Problem("There is no question to answer again.")
-        self.write("delete from messages where chat=? and at>?", chat, asked[2])
+        self.write("delete from messages where chat=? and rowid>?", chat, asked[2])
         self.begin(chat, "", False, .8)
         return True
 
@@ -221,7 +223,7 @@ class Chats:
             self.emit("chat", dict(chat=chat, kind="done", message=key, body=reply, facts=dict(deed=True), problem=None))
 
     def wants_deed(self, chat, text):
-        before = self.rows("select role,body from messages where chat=? order by at desc limit 3", chat)[1:]
+        before = self.rows("select role,body from messages where chat=? order by rowid desc limit 3", chat)[1:]
         data = dict(before=[dict(who=r, said=b[:300]) for r, b in reversed(before)], message=text[:1200])
         try:
             return json.loads(conversation.turn(HANDS, data, dict(type="object", properties=dict(deed=dict(type="boolean")), required=["deed"],
@@ -241,7 +243,7 @@ class Chats:
             lines.append(f"They said they are doing: {known['activity']}.")
         system = "\n".join(lines)
         room, out, pictures = ROOM - ANSWER - tokens(system), [], 2
-        for role, body, files in self.rows("select role,body,files from messages where chat=? order by at desc", chat):
+        for role, body, files in self.rows("select role,body,files from messages where chat=? order by rowid desc", chat):
             files = json.loads(files)
             text = body + "".join(f"\n\nFile {f['name']}:\n```\n{f['text']}\n```" for f in files if f["kind"] == "text")
             images = [f for f in files if f["kind"] == "picture"][:pictures]

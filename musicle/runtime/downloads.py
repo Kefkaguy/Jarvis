@@ -72,6 +72,7 @@ class Job:
         self.speed = Speed()
         self.stop = threading.Event()
         self.attempts = self.damaged = 0
+        self.working = False    # one worker per part, from its first byte until it is finished, failed or paused
 
     def row(self):
         rate = self.speed.rate() if self.state == "downloading" else 0
@@ -235,8 +236,8 @@ class Manager:
             for job in self.jobs.values():
                 if running >= self.parallel:
                     break
-                if job.state == "queued" and self.fetchable(job):
-                    job.state, job.stop = "downloading" if job.part.files else "configuring", threading.Event()
+                if job.state == "queued" and not job.working and self.fetchable(job):
+                    job.state, job.stop, job.working = "downloading" if job.part.files else "configuring", threading.Event(), True
                     threading.Thread(target=self.work, args=(job, job.stop), daemon=True).start()
                     running += 1
         self.tell(True)
@@ -265,6 +266,7 @@ class Manager:
                     self.wake.wait(1)
                     if stop.is_set():
                         raise Paused
+                job.state = "configuring"
             job.detail = ""
             with self.finishing:
                 if stop.is_set():
@@ -277,13 +279,17 @@ class Manager:
             log.info("installed %s %s", part.id, part.version)
         except Paused:
             with self.lock:
-                if job.state != "paused" and part.id in self.jobs:
+                # Someone may have pressed continue while this worker was still letting go.
+                if job.state not in ("paused", "queued"):
                     job.state = "paused"
         except Failure as problem:
             self.fail(job, problem.message, problem.hint)
         except Exception as problem:
             log.exception("%s", part.id)
             self.fail(job, f"{type(problem).__name__}: {str(problem)[:220]}", "The installation log has the details.")
+        finally:
+            with self.lock:
+                job.working = False
         self.save()
         self.start()
 

@@ -133,6 +133,51 @@ class Install(unittest.TestCase):
         self.assertIn("first", self.until("failed", name="b").error)
         self.assertEqual(sorted(self.manager.snapshot()["failed"]), ["a", "b"])
 
+    def test_a_waiting_part_is_fetched_only_once(self):
+        """A finished download that waits for a slow foundation must not be taken for new work."""
+        def slow(part, report):
+            time.sleep(3.5)
+        order = []
+
+        def note(part, report):
+            order.append(part.id)
+            time.sleep(.6)      # the other one is ready by now and must simply wait its turn
+        self.manager.steps = types.SimpleNamespace(do_slow=slow, do_note=note)
+        base = components.Component("base", "Base", "Foundation", "", "1", step="slow")
+        self.manager.install([base, self.part(after=("base",), step="note"), self.part(name="b", after=("base",), step="note")])
+        self.until("installed", name="a")
+        self.until("installed", name="b")
+        time.sleep(1.2)
+        self.assertFalse(self.manager.busy())
+        self.assertEqual(Server.ranges, [0, 0])
+        self.assertEqual(sorted(order), ["a", "b"])
+
+    def test_pausing_a_waiting_part(self):
+        self.manager.steps = types.SimpleNamespace(do_slow=lambda part, report: time.sleep(2.5))
+        base = components.Component("base", "Base", "Foundation", "", "1", step="slow")
+        self.manager.install([base, self.part(after=("base",))])
+        end = time.monotonic() + 5
+        while not self.manager.jobs["a"].detail.startswith("Waiting") and time.monotonic() < end:
+            time.sleep(.02)
+        self.manager.pause("a")
+        self.until("installed", name="base")
+        time.sleep(1.2)
+        self.assertEqual(self.manager.jobs["a"].state, "paused")
+        self.manager.resume("a")
+        self.until("installed")
+        self.assertEqual(Server.ranges, [0])
+
+    def test_continue_right_after_pause(self):
+        Server.slow = .02
+        self.manager.install([self.part()])
+        while self.manager.jobs["a"].done < 300_000:
+            time.sleep(.005)
+        for _ in range(5):
+            self.manager.pause("a")
+            self.manager.resume("a")
+        self.until("installed")
+        self.assertEqual((self.root / "a.bin").read_bytes(), DATA)
+
     def test_same_model_elsewhere_is_reused(self):
         other = self.root / "other.gguf"
         other.write_bytes(DATA)
