@@ -12,7 +12,7 @@ Measured on 31 December 2026 with Qwen3.5 9B on an RTX card, 65 to 70 tokens a s
 
 | Test | Result |
 |---|---|
-| 23 short or ambiguous messages (yeah, do it, it has, no something darker, two languages) | 23 routed as meant, 0.7 s each |
+| 28 short or ambiguous messages (yeah, do it, it has, no something darker, two languages) | 28 routed as meant, 0.7 to 1.2 s each |
 | "Can you search up best animes in 2026" | First word after 6 to 10 s, sources from Collider, CBR, Anime News Network |
 | Spoken "look up when gta 6 comes out", then "and on which consoles" | 6 s, then 1.3 s from the conversation |
 | A game thumbnail without a title | Says Roblox style, title not visible. A later search result was first taken for a match, which is why a quote is now required |

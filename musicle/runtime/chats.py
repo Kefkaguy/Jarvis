@@ -54,24 +54,24 @@ search: a good answer needs the web. Always when they say search, look up, googl
   product, game, film, person, company or place that you are not certain of, also when it follows on an earlier search ("which of those…").
   Better search once too often than guess.
 deed: they order something done outside this conversation: opening, closing, playing or controlling music, pressing, typing, files, reminders,
-  volume, the PC, or showing something in their browser. The weather, and what they did, used or heard earlier today or on another day, are
+  volume, the PC, or showing something in their browser. Also when they tell what to call them, or ask Jarvis to remember or note something. The weather, and what they did, used or heard earlier today or on another day, are
   also this, because Jarvis has his own instruments and diary for them.
 screen: it is about what is on their screen right now, and seeing it would help: "what is this error", "what do I do here", "do you see this", "what am I doing".
 answer: everything else: talk, feelings, opinions, sums, explaining, writing, code, work on a text or picture they gave, asking back about what
   Jarvis just said, and what any schoolbook holds, such as capitals. Always this when they_attached files, or when they go on about a picture or file attached earlier, unless they ask for a search. Telling Jarvis something about themselves asks for nothing and is this too.
 queries: for search one to three short web searches that look for different things, in the words a headline would use, such as "best anime of 2026" or "Roblox most
-  popular games 2026", with the year where it matters. Mostly in English, one in their language when that differs. Otherwise empty.
-activity: only when they say which work, study or game they are busy with now, never a mood or a question: that in two to six lowercase words
-  of theirs. Otherwise empty."""
-ROUTED = dict(type="object", additionalProperties=False, required=["request", "about_picture", "kind", "queries", "activity"], properties=dict(
+  popular games 2026", with the year where it matters. Mostly in English, one in their language when that differs. Otherwise empty."""
+ROUTED = dict(type="object", additionalProperties=False, required=["request", "about_picture", "kind", "queries"], properties=dict(
     request=dict(type="string", minLength=8, maxLength=300), about_picture=dict(type="boolean"), kind=dict(type="string", enum=["answer", "search", "deed", "screen"]),
-    queries=dict(type="array", maxItems=3, items=dict(type="string", maxLength=90)), activity=dict(type="string", maxLength=60)))
+    queries=dict(type="array", maxItems=3, items=dict(type="string", maxLength=90))))
 
 LEARN = """Read what a person said to their assistant Jarvis. facts: what will still be true and useful in a month: what they make, own, play, like
 or dislike, their work, plans and people, how they want to be answered.
 Only from their own words in said, never from guesses, from Jarvis or from texts and pictures they shared. No moods of the moment. An order or wish
 such as "play something calm" tells nothing lasting. Nothing about health, money, passwords or addresses. Leave out what known already holds. Most of the time there is nothing.
-Each fact is one short sentence that starts with They, in the language they used."""
+Each fact is one short sentence that starts with They, in the language they used.
+busy: whether they say that they themselves are working on, studying or playing something at this time. Being tired, asking, wishing or having a
+favourite is not that. activity: that occupation in two to six lowercase words, empty when busy is false."""
 
 
 class Chats:
@@ -275,8 +275,6 @@ class Chats:
             way = dict(kind="answer", request=text, queries=[]) if pictures else self.route(chat, text or self.asked(chat))
             if stop.is_set():
                 raise InterruptedError
-            if way["kind"] == "answer" and way.get("activity", "").strip(" -.") and self.doing:
-                self.doing(way["activity"])
             if way["kind"] == "deed" and deeds and self.act:
                 self.emit("chat", dict(chat=chat, kind="deed"))
                 self.running.pop(chat, None)
@@ -427,12 +425,15 @@ class Chats:
             return
         try:
             known = self.known().get("notes", [])
-            facts = json.loads(conversation.turn(LEARN, dict(known=known, said=[b[:500] for _, b, _ in reversed(fresh)]), dict(
-                type="object", additionalProperties=False, required=["facts"], properties=dict(facts=dict(
-                    type="array", maxItems=2, items=dict(type="string", maxLength=150)))), max_tokens=200, temperature=0, passive=True, slot=3))["facts"]
+            found = json.loads(conversation.turn(LEARN, dict(known=known, said=[b[:500] for _, b, _ in reversed(fresh)]), dict(
+                type="object", additionalProperties=False, required=["facts", "busy", "activity"], properties=dict(facts=dict(
+                    type="array", maxItems=2, items=dict(type="string", maxLength=150)), busy=dict(type="boolean"),
+                    activity=dict(type="string", maxLength=60))), max_tokens=240, temperature=0, passive=True, slot=3))
             for key, _, _ in fresh:
                 self.annotate(key, read=True)
-            for fact in facts:
+            if found["busy"] and found["activity"].strip() and self.doing:
+                self.doing(found["activity"].strip())
+            for fact in found["facts"]:
                 if len(fact.strip()) > 8:
                     self.learn(fact.strip())
         except Exception as problem:        # nothing depends on it

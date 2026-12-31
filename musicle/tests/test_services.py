@@ -67,7 +67,7 @@ class Conversations(unittest.TestCase):
         self.finished.clear()
         with patch.object(conversation.local, "post", lambda *a, **k: self.sent.append(k["json"]) or Answer(words, wait)), \
              patch.object(conversation, "turn", lambda *a, **k: json.dumps(dict(
-                 kind="deed" if deed else kind, request=text, queries=["query"] if kind == "search" else [], activity=""))):
+                 kind="deed" if deed else kind, request=text, queries=["query"] if kind == "search" else []))):
             self.sent = []
             done = self.chats.send(text, **more)
             if not deed:

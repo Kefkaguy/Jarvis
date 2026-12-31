@@ -1017,7 +1017,8 @@ class App(QMainWindow):
         if not self.onboarding:
             self.set_wake(self.prefs.value("brain/wake", True, type=bool))
         if not self.brain.call("context",learn=False)["name"]:
-            self.answer = "Say “Jarvis” to begin. What should I call you?"
+            self.answer = "What should I call you?"
+            self.opener = self.answer, {}
         elif not self.onboarding and self.prefs.value("brain/checkin", True, type=bool):
             self.check_in()
 
