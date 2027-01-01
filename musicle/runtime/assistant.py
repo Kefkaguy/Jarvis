@@ -62,7 +62,7 @@ SCHEMA = dict(anyOf=[
     action("do", reply=dict(const=""), task=dict(type="string", minLength=3), on_screen=dict(type="boolean")),
     action("show", reply=dict(const=""), card=dict(type="string", enum=[k for k in cards.KINDS if k != "none"])),
     action("teach", reply=dict(const="")),
-    action("name", value=STRING), action("note", value=STRING),
+    action("name", value=STRING), action("call_you", value=STRING), action("note", value=STRING),
     action("alarm", value=STRING, minutes=dict(type="integer", minimum=1, maximum=525600)),
 ])
 
@@ -186,7 +186,7 @@ remember: tie the current song to an activity. preference: they tell which music
 recall: they ask for historical activity, which programs they used or what they listened to, today or earlier. Only you keep that log,
   so it is never do. days is how many days back the period ends,
   0 for today, 1 for yesterday. span is how many days it covers, 1 for a single day.
-name: they tell you what to call them. note: they ask you to remember
+call_you: they want to call you by another name from now on, such as “I want to call you Alfred”, value is that name. name: they tell you what to call them. note: they ask you to remember
   something about them, their likes and dislikes outside music, or something for later, with no file involved. value is that fact.
 alarm: only a reminder after so many minutes or hours from now, value is what, minutes is the delay. At a time of day it is calendar.
 family: only when they order music that is safe for children or without swearing, on, or cancel that, off.
@@ -351,6 +351,7 @@ class Brain:
         return plan
 
     mind = None
+    beside = None       # (purpose, message) -> what is done beside them: guide, explain, watch_for, do, or nothing
 
     def remembered(self, message, context):
         """What he knows that matters for this message. Without the mind it is simply the latest notes."""
@@ -426,6 +427,9 @@ class Brain:
             reply = learned.tell(fits, conversation.script(message) == "Russian")
             return dict(action="talk", reply=reply, family=context["family"], context=context["activity"], follow=True)
 
+        if purpose in ("how", "screen", "watch") and self.beside and (kind := self.beside(purpose, message)):       # he sits beside them and shows, explains or watches
+            return dict(action=kind, reply="", family=context["family"], context=context["activity"], follow=False, **self.surroundings(dict(wants=message), history, dict(state or {}, activity=context["activity"]), context))
+
         for attempt in range(2):
             try:
                 turn = json.loads(conversation.turn(TASK, data, schema(habits, purpose == "rule"), early, temperature=.1 + .3 * attempt))
@@ -449,6 +453,8 @@ class Brain:
 
         if kind == "name" and 0 < len(value) <= 50:
             self.call("save", kind="name", body=value)
+        elif kind == "call_you" and value:
+            plan["name"] = value[:40]
         elif kind == "note" and value:
             self.remember(value)
         elif kind == "alarm" and value:

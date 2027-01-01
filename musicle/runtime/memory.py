@@ -43,6 +43,8 @@ def let_go():
                 if conversation.asleep(headers(), url):
                     shut()
                     closed.append(name)
+        except OSError:        # nothing was ever started, so there is not even a key
+            continue
         finally:
             holding.release()
     return closed

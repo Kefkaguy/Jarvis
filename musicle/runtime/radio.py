@@ -79,6 +79,14 @@ def attach(app, ns):
         except ValueError as e:
             raise HTTPException(422, str(e))
 
+    @app.post("/v1/names/trial")
+    def name_trial(body: dict):
+        """A new name to listen to, said by the voices on this PC."""
+        try:
+            return mouth.trial(str(body.get("name", ""))[:60])
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(422, str(e))
+
     @app.post("/v1/ears/wake")
     def wake_ears():
         workers.submit(mouth.awake)

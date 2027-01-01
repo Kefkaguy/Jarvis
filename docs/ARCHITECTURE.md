@@ -82,7 +82,7 @@ For everything else (`tool`) the model writes A2UI Express, the short form of Go
 
 ## Memory of the models
 
-`memory.py` sets after how many seconds a model rests. llama-server frees the graphics card and keeps only the process, and reads the file again when it is asked. The four conversations share one context of 24,576 tokens, prompt caches are limited to 512 MB, and the listening models leave when nobody spoke for a while. Opening the orb or saying the wake word wakes them ahead.
+`memory.py` sets after how many seconds a model rests. llama-server frees the graphics card and keeps only the process, and reads the file again when it is asked. The seven conversations share one context of 24,576 tokens, prompt caches are limited to 512 MB, and the listening models leave when nobody spoke for a while. Opening the orb or saying the wake word wakes them ahead.
 
 ## What he knows about the owner
 
@@ -97,6 +97,19 @@ Three parts. `brain.exe` (Rust, SQLite) keeps entries, projects, days and workin
 ## Finding files
 
 `atlas` looks only into folders the owner allowed. First names and dates (30,000 files in 4 seconds), then the inside of documents, in a thread of the lowest priority, afterwards Windows reports changes. Files that only lie in the cloud are not fetched, files that look like keys or passwords are known by name only. Meaning comes from a table of half a million word pieces (`words.rs`), shrunk to one byte a number and mapped from the disk, so there is nothing to load. `finder.py` turns a sentence into a kind, a subject and a time. `shape.rs` makes the folders into 12,000 points in the form `morph.tsx` takes.
+
+## Names he listens to
+
+The keyword detector knows pieces of words, so any name can be written for it (`called.py`), without training. A new one is said by eight voices of the Kokoro file with different accents, in the speech worker, and everyday sentences are played against it. Less than half heard, and it is refused. What his hearing writes for it is kept as other spellings. His first name counts anywhere in a sentence, any other only when he is spoken to with it.
+
+## Beside them on the screen
+
+`learned.purpose` tells in the same small question that finds habits whether somebody wants to be shown something, asks about the screen, or wants to be told when something happens. `beside.py` connects the parts:
+
+- `eyes.py` watches the window in front (off until switched on) and every window somebody waits for. A picture of 96 x 64 points is compared first. When it changed and rests again, the words are read and compared with those from before. New words are measured against the meaning of trouble (`atlas` op `alike`), and only what comes near goes to the model. What the model quotes must stand there. Kept in memory only.
+- `guide.py`: one step at a time from the window as it is now. The step names a thing by its number in the list of what was read, so a mark never lands beside it. A click on the mark, a button, a word or another window leads to the next look. Five failures in a row end it.
+- `overlay.py`: one clear sheet for each screen, which lets clicks through, takes no focus and is left out of screenshots.
+- `monitors.py`: the screens and what lies on them, and the owner's list of programs to keep out of. That list holds for looking, reading, the live view, notes and pressing.
 
 ## Watching him work
 

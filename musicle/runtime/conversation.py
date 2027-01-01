@@ -198,7 +198,7 @@ def boot(passive=False):
                         ["-ngl", "999", "-ncmoe", str(min(model["layers"], model["layers"] + 1 - layers))] if model["experts"] and layers
                         else ["-ngl", str(layers)])
                     args[args.index("-c") + 1] = "24576"       # one room for all four, nobody needs a quarter for himself
-                    args[args.index("-np") + 1] = "4"  # talking, tasks, looking and long answers, quiet work in the background
+                    args[args.index("-np") + 1] = "7"  # talking, tasks, looking, quiet work in the background, and one for each small question that comes with every message
                     args[args.index("-t") + 1] = "8"
                     args[args.index("-m") + 1] = model["path"]
                     args[args.index("--alias") + 1] = "front"

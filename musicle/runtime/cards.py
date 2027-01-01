@@ -43,7 +43,7 @@ def wanted(conversation_before, message):
     """Asked apart from the question what is to be done: a small model decides two things well one after the other, but not in one breath."""
     try:
         return json.loads(conversation.turn(WHEN, dict(conversation=conversation_before, message=message), dict(type="object", additionalProperties=False, required=["show"],
-                                            properties=dict(show=dict(type="string", enum=KINDS))), max_tokens=14, temperature=0, slot=3))["show"]
+                                            properties=dict(show=dict(type="string", enum=KINDS))), max_tokens=14, temperature=0, slot=6))["show"]
     except (ValueError, KeyError):
         return "none"
 

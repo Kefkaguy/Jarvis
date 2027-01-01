@@ -178,6 +178,14 @@ impl Atlas {
                 }
                 best.map_or(json!({}), |b| json!({"file":b.1,"folder":b.2}))
             }
+            "alike" => {
+                // How near each text lies to any of some others. Compares meanings, whatever the words or the language.
+                let words = self.with.words.read().unwrap();
+                let Some(words) = words.as_ref() else { return Ok(json!({"near":[]})) };
+                let to: Vec<_> = list(v, "to").iter().filter_map(|t| words.place(t)).collect();
+                let near: Vec<f32> = list(v, "texts").iter().map(|t| words.place(t).map_or(0., |p| to.iter().map(|q| words::near(q, &p[..])).fold(0., f32::max))).collect();
+                json!({"near":near})
+            }
             "clear" => {
                 db.execute_batch("BEGIN;DELETE FROM items;DELETE FROM find;DELETE FROM places;DELETE FROM touched;DELETE FROM roots;COMMIT;VACUUM;")?;
                 *self.with.places.write().unwrap() = Places::default();

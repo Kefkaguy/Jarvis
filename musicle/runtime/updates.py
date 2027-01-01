@@ -17,13 +17,21 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.4.0"
+VERSION = "4.5.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json")
 NOTES = [
+    dict(version="4.5.0", title="He sits beside you", items=[
+        "Your own names for him, such as Hey Alfred. He tries each one out with eight voices before it counts",
+        "Ask how something is done in any program: he marks the place with a frame and an arrow, waits until you did it and shows the next step",
+        "Explain, Guide me or Do it, chosen once under Settings, Screen, or simply by how you ask",
+        "Ask about what is on the screen, what you have selected, or your other screen. He marks what he speaks of",
+        "Tell me when the download is finished: he keeps an eye on that window, also when another one is in front",
+        "Watch along, if you switch it on: he notices when something goes wrong and offers help that fits. Nothing is stored",
+        "Programs he keeps out of, chosen by you"]),
     dict(version="4.4.0", title="He knows what you work on", items=[
         "Memory with source and certainty: what you said, what he noticed, until when it holds. Newer things replace older ones, and the older ones stay readable",
         "Projects: found in the folders you allow or named by you, with what was decided, what is unfinished and the files you changed last",

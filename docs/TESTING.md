@@ -149,3 +149,15 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 | What to show, 34 sentences | 34 of 34 |
 | A new conversation: where did we leave off, what did I decide, what is my dog called | answered from memory |
 | Not tested | a real disk of the owner, weeks of real use, working times over a real day, an upgrade of the owner's own memory beyond a made-up old database |
+
+## 4.5
+
+| What | Result |
+|---|---|
+| Six invented names, ten accents each | 55 of 60 with the strict detector, no false alarm in ten everyday sentences |
+| How to, about the screen, tell me when, rule, other | 67 of 68 sentences |
+| Messages of trouble by meaning, 22 and 22 ordinary ones | 20 found, 5 ordinary ones passed on, which the model then sorts out (7 of 8) |
+| A guide through a drawn program, English and Russian | 3 of 3 steps marked right, end noticed, 2 s a step |
+| In the real app on drawn windows: export, explain, selection, wait, full disk, private program | all answered |
+| On real Windows with an own small window | selection read, clicks pass through, left out of pictures, focus stays |
+| Not tested | real programs of the owner, more than one real screen, a real microphone with a new name, offers over a working day |

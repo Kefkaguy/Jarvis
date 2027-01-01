@@ -27,10 +27,11 @@ from you import Meeting
 import you
 from rpc import Problem, method
 
-FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True,
+FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False,
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
+WAYS = ("auto", "explain", "guide", "do")
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
 
@@ -85,7 +86,7 @@ class Desk(Files, Meeting):
         out = {k: p.value("brain/" + k, v, type=bool) for k, v in FLAGS.items()}
         out |= {k: p.value("brain/" + k, v[0], type=int) for k, v in NUMBERS.items()}
         out |= {k: p.value("ui/" + k, v, type=kind) for k, (v, kind) in LOOKS.items()}
-        return dict(out, memory=memory.mode(), startup=shell.starts_with_windows(), parallel=self.a.models.options()["parallel"], microphones=self.a.microphones())
+        return dict(out, way=self.a.beside.way(), memory=memory.mode(), startup=shell.starts_with_windows(), parallel=self.a.models.options()["parallel"], microphones=self.a.microphones())
 
     @method(window=True)
     def set(self, key, value):
@@ -101,8 +102,12 @@ class Desk(Files, Meeting):
             a.prefs.setValue("brain/wake", bool(value))
             if bool(value) != bool(a.ear and not a.ear.once):
                 a.toggle_mic()
+        elif key == "way":
+            a.prefs.setValue("brain/way", value if value in WAYS else "auto")
         elif key in FLAGS:
             a.prefs.setValue("brain/" + key, bool(value))
+            if key in ("along", "look"):
+                a.beside.eyes.wake()
         elif key in NUMBERS:
             _, low, high = NUMBERS[key]
             a.prefs.setValue("brain/" + key, max(low, min(high, int(value))))
@@ -139,6 +144,55 @@ class Desk(Files, Meeting):
             conversation.shut()
         ears.shut()
         pointer.shut()
+
+    # --- what he sees
+
+    @method
+    def screens(self):
+        """For the settings: the screens, what he waits for, and the programs he keeps out of."""
+        import apps
+        import monitors
+        hidden = monitors.hidden()
+        names = {h["name"].lower() for h in hidden}
+        running = list({app["name"]: dict(name=app["name"], exe=app.get("exe", "")) for _, app in apps.windows()}.values())
+        return dict(screens=[dict(name=m["name"], size=f"{m['right'] - m['left']} x {m['bottom'] - m['top']}") for m in monitors.listed()], wishes=self.a.beside.eyes.listed(), offers=self.a.beside.eyes.offers,
+                    hidden=hidden, open=[r for r in running if r["name"].lower() not in names])
+
+    @method
+    def keep_out(self, name, exe="", on=True):
+        import monitors
+        monitors.hide(name, exe, on)
+        self.a.sight.last = None
+        return self.screens()
+
+    @method
+    def never_mind(self, id=0):
+        self.a.beside.eyes.never_mind(id)
+        return self.screens()
+
+    @method
+    def installed(self):
+        """Every program on this PC, for choosing one to keep out of."""
+        import apps
+        return sorted({app["name"]: dict(name=app["name"], exe=app.get("exe", "")) for app in apps.running() + apps.installed()}.values(), key=lambda a: a["name"].lower())
+
+    # --- the names he listens to
+
+    @method
+    def names(self):
+        import called
+        return called.load()
+
+    @method
+    def name_add(self, text):
+        return self.a.name_add(text)
+
+    @method
+    def name_set(self, text, on=True, drop=False):
+        import called
+        rows = called.drop(text) if drop else called.choose(text, on)
+        self.a.view.bridge.later(self.a.listen_anew)
+        return rows
 
     @method
     def permissions(self):

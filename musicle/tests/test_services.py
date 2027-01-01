@@ -1015,6 +1015,90 @@ class Mind(unittest.TestCase):
         out = subprocess.run([BUILT / "brain.exe", self.folder / "old.sqlite"], input=json.dumps(dict(op="memories")) + "\n", capture_output=True, text=True, encoding="utf8", timeout=10).stdout
         self.assertEqual([(r["body"], r["source"], r["sure"]) for r in json.loads(out)["memories"]], [("They own a boat", "talk", .8), ("They like tea", "told", 1)])
 
+class Names(unittest.TestCase):
+    def setUp(self):
+        import called
+        self.called = called
+        folder = Path(tempfile.mkdtemp())
+        for name, value in (("FILE", folder / "names.json"), ("write", lambda *a: None), ("line", lambda text: " ".join(text) + " @X")):
+            p = patch.object(called, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        called.spelled.cache_clear()
+        self.addCleanup(called.spelled.cache_clear)
+
+    def test_his_own_name_counts_anywhere_others_only_when_he_is_called(self):
+        C = self.called
+        self.assertTrue(C.addressed("can you, Jarvis, stop") and C.addressed("джарвис стоп") and C.addressed("Jarvice, stop"))
+        C.store([*C.load(), dict(text="Friday", on=True, also=[]), dict(text="Hey Alfred", on=True, also=["hey elfred"])])
+        for text, want in (("Friday, play something", True), ("see you on Friday", False), ("what is the time, Friday", True), ("Hey Alfred, stop", True), ("hey elfred stop", True), ("Alfred is a name", False)):
+            self.assertEqual(C.addressed(text), want, text)
+
+    def test_a_name_has_to_be_heard(self):
+        C = self.called
+        with self.assertRaises(Problem):
+            C.add("Hey Alfred", lambda t: dict(heard=2, of=8, wrong=0, sounds=[]), None)
+        rows = C.add("Hey Alfred", lambda t: dict(heard=7, of=8, wrong=0, sounds=["", ""]), lambda wav: ("Hey Elfred.", ""))
+        self.assertEqual((rows[-1]["text"], rows[-1]["also"]), ("Hey Alfred", ["hey elfred"]))
+        for bad in ("Jarvis", "one two three four", "R2D2", "Bo"):
+            with self.assertRaises(Problem):
+                C.fitting(bad)
+        C.choose("Jarvis", False)
+        with self.assertRaises(Problem):        # one name has to stay
+            C.choose("Hey Alfred", False)
+        self.assertEqual([r["text"] for r in C.drop("Hey Alfred") if r["on"]], ["Jarvis"])
+
+
+class Screens(unittest.TestCase):
+    def test_screens_have_names_and_windows_a_screen(self):
+        import monitors
+        rows = monitors.named([dict(left=1920, top=0, right=3840, bottom=1080, main=False), dict(left=0, top=0, right=1920, bottom=1080, main=True)])
+        self.assertEqual([m["name"] for m in rows], ["left screen (main)", "right screen"])
+        self.assertEqual(monitors.of((1800, 100, 2900, 900), rows)["name"], "right screen")
+        self.assertIsNone(monitors.of((9000, 0, 9100, 50), rows))
+
+    def test_a_note_never_covers_what_it_points_at(self):
+        import overlay
+        from PySide6.QtCore import QRectF
+        room = QRectF(0, 0, 1000, 600)
+        for box in (QRectF(0, 0, 80, 30), QRectF(900, 560, 90, 30), QRectF(460, 280, 60, 30), QRectF(0, 300, 1000, 20)):
+            note = overlay.beside(box, (240, 60), room)
+            self.assertTrue(room.contains(note) and not note.intersects(box), box)
+
+    def test_programs_to_keep_out_of(self):
+        import monitors
+        with patch.object(monitors, "FILE", Path(tempfile.mkdtemp()) / "private.json"):
+            monitors.hide("Discord", "discord.exe")
+            self.assertTrue(monitors.excluded(None, "discord"))
+            self.assertFalse(monitors.excluded(None, "Steam"))
+            monitors.hide("Discord", on=False)
+            self.assertFalse(monitors.excluded(None, "Discord"))
+
+    def test_what_is_new_and_what_was_really_there(self):
+        import eyes
+        self.assertEqual(eyes.key("12:04 Download 45%"), eyes.key("12:05 Download 46%"))
+        self.assertTrue(eyes.quoted("Build failed", ["Output", "build FAILED with 2 errors"]))
+        self.assertFalse(eyes.quoted("Disk full", ["Build failed"]) or eyes.quoted("", ["x"]))
+
+    def test_a_guide_marks_what_was_read_and_ends(self):
+        import guide
+        import reading
+        items = [reading.Item("menu", "File", 30, 15, 40, 20), reading.Item("button", "Export", 200, 300, 90, 30)]
+        steps = [dict(action="click", n=1, thing="", say="Click File."), dict(action="click", n=2, thing="", say="Click Export."), dict(action="finished", n=0, thing="", say="It is exported.")]
+        shown, ended, done = [], [], threading.Event()
+
+        def show(marks, handle, text, count, busy):
+            shown.append((marks[0]["box"], text, count))
+            threading.Timer(.4, lambda: g.went()).start()
+        g = guide.Guide(lambda h: (items, None, (10, 10), None), None, show, lambda t: None, lambda *a: (ended.append(a), done.set()))
+        with patch.object(guide.screen, "front", lambda: (1, "App")), patch.object(guide.screen, "settle", lambda *a: None), patch.object(guide.sight, "private", lambda *a: False), \
+             patch.object(guide.screen, "picture", lambda h: (None, (0, 0))), patch.object(guide.screen, "fingerprint", lambda i: bytes(10)), patch.object(guide, "see", lambda *a, **k: steps.pop(0)):
+            g.start("export it", 1, "App")
+            self.assertTrue(done.wait(8))
+        self.assertEqual(shown, [((20, 15, 40, 20), "Click File.", 1), ((165, 295, 90, 30), "Click Export.", 2)])
+        self.assertEqual((ended[0][0], ended[0][2]), ("finished", ["Click File.", "Click Export."]))
+        self.assertFalse(g.active())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -137,6 +137,75 @@ def controls(handle, corner, size):
     return items
 
 
+def chosen(handle, longest=3000):
+    """What is selected in a window: words in a text, or the things marked in a list, such as files. Empty when nothing is, or the program does not say."""
+    auto, _, _ = automation()
+    from comtypes.gen import UIAutomationClient as api
+    top = auto.ElementFromHandle(handle)
+    deadline = time.monotonic() + .9
+
+    def words_of(element):
+        pattern = element.GetCurrentPattern(10014)
+        if not pattern or element.CurrentIsPassword:
+            return ""
+        ranges = pattern.QueryInterface(api.IUIAutomationTextPattern).GetSelection()
+        return " ".join(ranges.GetElement(i).GetText(longest).strip() for i in range(min(ranges.Length, 8))).strip()
+
+    def marked(element):
+        pattern = element.GetCurrentPattern(10001)
+        if not pattern:
+            return ""
+        found = pattern.QueryInterface(api.IUIAutomationSelectionPattern).GetCurrentSelection()
+        return ", ".join(filter(None, ((found.GetElement(i).CurrentName or "").strip() for i in range(min(found.Length, 20)))))
+
+    # The one with the keyboard first and what it lies in, then whatever in the window can hold a selection.
+    places, walker = [], auto.ControlViewWalker
+    try:
+        place = auto.GetFocusedElement()
+        while place and len(places) < 7:
+            places.append(place)
+            if auto.CompareElements(place, top):
+                break
+            place = walker.GetParentElement(place)
+        else:
+            places = []
+        if places and not auto.CompareElements(places[-1], top):
+            places = []
+    except Exception:
+        places = []
+    for read_, found in ((words_of, 30040), (marked, 30037)):
+        for place in places:
+            try:
+                if text := read_(place):
+                    return text[:longest]
+            except Exception:
+                pass
+        if time.monotonic() > deadline:
+            return ""
+        try:
+            more = top.FindAll(4, auto.CreateAndCondition(auto.CreatePropertyCondition(found, True), auto.CreatePropertyCondition(30022, False)))
+        except Exception:
+            continue
+        for i in range(min(more.Length, 12)):
+            if time.monotonic() > deadline:
+                break
+            try:
+                # A list always has one thing marked. That means something only when several are, or nothing else was found.
+                if text := read_(more.GetElement(i)):
+                    return text[:longest]
+            except Exception:
+                pass
+    return ""
+
+
+def selected(handle, wait=1.1):
+    """The selection, or an empty text when a program takes too long to answer."""
+    try:
+        return _pool.submit(chosen, handle).result(timeout=wait)
+    except Exception:
+        return ""
+
+
 # --- together
 
 def read(handle, image, corner):

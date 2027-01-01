@@ -110,6 +110,10 @@ class Mouth:
     def awake(self):
         self.ask("awake")
 
+    def trial(self, name):
+        """How well a new name can be heard."""
+        return self.ask("trial", text=name, wait=90)[0]
+
     def warm(self):
         self.ask("warm", wait=200)
 
@@ -153,6 +157,9 @@ def work():
                 sound = getattr(voice, note["op"])(note["text"])
             elif note["op"] == "transcribe":
                 value = voice.transcribe(body, note["names"])
+            elif note["op"] == "trial":
+                import called
+                value = called.trial(note["text"])
             else:
                 dict(awake=awake, warm=warm)[note["op"]]()
             send(out, lock, dict(id=note["id"], value=value), sound or b"")

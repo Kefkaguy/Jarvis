@@ -107,6 +107,7 @@ class Chats:
         self.emit, self.act, self.known, self.keep = emit, act, known, keep
         self.sight, self.learn, self.online, self.spoken = sight, learn, online, spoken
         self.quiet, self.doing = None, None
+        self.beside = lambda purpose, text: ""
         self.waits = lambda: ""        # the question about a habit that is still open
         self.lock = threading.RLock()
         self.running = {}
@@ -411,7 +412,11 @@ class Chats:
         purpose, fits = _beside.submit(learned.purpose, text), learned.meant(text)
         if purpose.result() == "question":
             return dict(way, kind="answer", told=learned.tell(fits, conversation.script(text) == "Russian"))
-        return way if purpose.result() == "rule" or fits else None
+        return way if purpose.result() == "rule" or fits or self.shown_there(purpose.result(), text) else None
+
+    def shown_there(self, purpose, text):
+        """“How do I…”, “what is this” and “tell me when…” are about the screen. That happens there and not in the conversation."""
+        return purpose in ("how", "screen", "watch") and bool(self.act) and bool(self.beside(purpose, text))
 
     def route(self, chat, text):
         rows = [(r, b + shown(json.loads(facts).get("card")), files, at) for r, b, files, at, facts in self.rows("select role,body,files,at,facts from messages where chat=? order by rowid desc limit 9", chat)]
@@ -419,7 +424,7 @@ class Chats:
                   for n, (r, b, files, at) in enumerate(rows[1:])]
         files = [f["name"] for f in json.loads(self.rows("select files from messages where chat=? and role='user' order by rowid desc limit 1", chat)[0][0])]
         habits = [h["when"] for h in learned.load()]
-        if habits and not files:
+        if not files:
             told = self.habit(text)
             if told:
                 return told
@@ -443,8 +448,6 @@ class Chats:
             way["request"] = text
         if way["kind"] == "search" and way["about"] != "world":      # no page on the web knows him or the person
             way.update(kind="answer", queries=[])
-        if not habits and way["kind"] == "answer" and way["about"] in ("them", "jarvis", "talk") and not files and learned.purpose(text) == "question":       # he tells it from what is written down
-            way.update(show="none", told=learned.tell(learned.meant(text), conversation.script(text) == "Russian"))
         # Days are looked up and never reckoned by a model, and a name has to be written down. The planner does both.
         if way["about"] in ("time", "their name") and way["kind"] in ("answer", "search"):
             way.update(kind="deed", queries=[])

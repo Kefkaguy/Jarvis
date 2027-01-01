@@ -3,6 +3,7 @@ import { call } from '../bridge'
 import { gib, when } from '../format'
 import { Said, Writing } from '../said'
 import { Watch, work } from '../watch'
+import { Offers } from '../beside'
 import { hhmm, iso, loadNext, next } from './calendar'
 import { post } from './mail'
 import { act, chatTrouble, go, heads, live, loadTalk, memory, openChat, show, steps, system, talk, writing } from '../store'
@@ -75,6 +76,7 @@ export function Home() {
       <h3>Recent conversations</h3>
       {heads.value.slice(0, next.value.length ? 2 : 3).map(c => <button type="button" class="link" key={c.id} onClick={() => show(c.id)}><span class="cut grow">{c.title}</span><span class="mono dim">{when(c.used)}</span></button>)}
       <button type="button" class="link" onClick={() => { openChat.value = null; show(null) }}>New conversation</button></aside>
+    <Offers />
     <Command />
   </div>
 }

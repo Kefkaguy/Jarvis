@@ -1,4 +1,4 @@
-"""One microphone stream. Hears the name "Jarvis" anywhere in a sentence, push-to-talk, and for a few
+"""One microphone stream. Hears his name, or any other he was given, anywhere in a sentence, push-to-talk, and for a few
 seconds after each answer anything that is said, without the name.
 
 A small detector runs all the time and reacts at once, then the transcript of the whole sentence settles
@@ -7,7 +7,6 @@ time it is over they are ready. Audio stays in memory and is dropped when the se
 """
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
-from difflib import SequenceMatcher
 import io
 import re
 import threading
@@ -15,10 +14,11 @@ import time
 import wave
 import numpy as np
 import sounddevice as sd
+import called
 import sound
 from assets import HOME
+from called import name_in
 
-NAMES = ("jarvis", "джарвис")
 EARLY = 3          # blocks of 80 ms: a pause this long starts the transcript
 QUIET = 6          # this long ends the sentence
 UNSURE = 19        # and this long when the words clearly want to go on
@@ -28,12 +28,6 @@ HANGING = set("and or but the a an to of in on at for with from my your this tha
               "названием потом затем".split())
 LONGEST = 250      # 20 s
 RECENT = 13        # about one second, in which the name was said
-
-
-def name_in(text):
-    """The words that are the assistant's name, allowing for the way speech recognition spells it."""
-    return [word for word in re.findall(r"[^\W\d_]+", text)
-            if len(word) <= 9 and max(SequenceMatcher(None, name, word.lower()).ratio() for name in NAMES) >= .76]
 
 
 def only_name(text):
@@ -71,28 +65,30 @@ def as_wav(frames):
 
 
 class Wake:
+    # The strict spotter is trusted by itself. The eager one also catches Russian and unclear
+    # speech, and is only believed once the transcript contains the name.
+    EARS = (4, 1.6, .19), (16, 2., .08)
+
     def __init__(self):
         from openwakeword import Model
-        self.model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
-        root = HOME / "wake"
-        (root / "name.txt").write_text("▁JA R VI S @JARVIS\n", encoding="utf8")
-        # The strict spotter is trusted by itself. The eager one also catches Russian and unclear
-        # speech, and is only believed once the transcript contains the name.
-        self.strict = self.spotter(root, 4, 1.6, .19)
-        self.eager = self.spotter(root, 16, 2., .08)
+        # A detector made for his first name alone. It has nothing to say about the others.
+        self.model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx") if any(r["text"] == called.FIRST["text"] for r in called.active()) else None
+        file = called.write()
+        self.strict, self.eager = (self.spotter(HOME / "wake", *how, file) for how in self.EARS)
         self.reset()
 
     @staticmethod
-    def spotter(root, paths, score, threshold):
+    def spotter(root, paths, score, threshold, file):
         import sherpa_onnx
         return sherpa_onnx.KeywordSpotter(
             tokens=str(root/"tokens.txt"), encoder=str(root/"encoder"),
             decoder=str(root/"decoder"), joiner=str(root/"joiner"),
-            keywords_file=str(root/"name.txt"), num_threads=1, max_active_paths=paths,
+            keywords_file=str(file), num_threads=1, max_active_paths=paths,
             keywords_score=score, keywords_threshold=threshold, num_trailing_blanks=0)
 
     def reset(self):
-        self.model.reset()
+        if self.model:
+            self.model.reset()
         self.streams = [(kws, kws.create_stream()) for kws in (self.strict, self.eager)]
 
     def detect(self, x):
@@ -108,7 +104,7 @@ class Wake:
                     hit = True
                     kws.reset_stream(stream)
             found.append(hit)
-        if self.model.predict(x)["hey_jarvis"] >= .38 or found[0]:
+        if self.model and self.model.predict(x)["hey_jarvis"] >= .38 or found[0]:
             return "sure"
         return "maybe" if found[1] else None
 

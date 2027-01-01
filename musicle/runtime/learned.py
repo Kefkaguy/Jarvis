@@ -216,8 +216,11 @@ def drop(key):
 PURPOSE = """message is what a person says to their PC assistant, often without punctuation. What is it?
 rule: they lay down what he does from now on, every time they say or do a certain thing, or correct such a rule. “when I write open Word”, “I meant, you should open Word”, “no, use Word when I write”.
 question about a rule: they ask what he, the assistant, does when they say or do a certain thing. “when I write what do you do”, “what happens if I say I'm leaving”, “hey when I say let's read what should you do”.
-order: one thing to do now or once, also a reminder for later, also with what they do meanwhile. “play jazz while I read”, “remind me when I'm home at 5”.
-other question: about the world, themselves or what they should do. “what should I do when I'm tired”, “when does it get dark”.
+order: one thing to do now or once, also a reminder for later, also with what they do meanwhile. “play jazz while I read”, “remind me when I'm home at 5”, “show me a bird”, “show me my photos”.
+how to: they want to learn or be shown how something is done in a program or on the PC, or where in it something is. “how do I crop this”, “show me how to add a page number”, “where is the button for the grid”.
+about the screen: a question about what they have before them on the screen right now: this error, this window, what they have selected, their other screen. “what does this mean”, “why is this red”.
+tell me when: he shall watch the screen and say when something happens there. “tell me when the copy is done”, “let me know if somebody answers here”. With a clock time it is an order.
+other question: about the world, themselves or what they should do. “what should I do when I'm tired”, “when does it get dark”, “how do bees fly”, “where did we stop yesterday”.
 remark: a greeting, a mood, what they do or like, or what they want to do now. “good morning”, “I want to write”, “I always read when it rains”."""
 WHICH = """situations is a list. message is what a person just said. Compare.
 message_is_about: what the person wants or does, in two to five words of your own. When they ask what happens when they say something, it is that something: “hey when I say
@@ -226,17 +229,17 @@ same_as: the situation that is the same activity as that. none when it is anothe
 
 
 def purpose(message):
-    """rule, question or other. Asked apart from the large decision, which mixed them up, and a question must never change a habit."""
+    """rule, question, how, screen, watch or other. Asked apart from the large decision, which mixed them up, and a question must never change a habit."""
     if len(message.split()) < 3:        # too short for both a situation and what to do in it
         return "other"
     try:
         found = json.loads(conversation.turn(PURPOSE, dict(message=message[:400]), obj(message_is=dict(type="string", enum=[
-            "remark", "order", "rule", "question about a rule", "other question"])), max_tokens=26, temperature=0, slot=3))["message_is"]
+            "remark", "order", "rule", "question about a rule", "how to", "about the screen", "tell me when", "other question"])), max_tokens=26, temperature=0, slot=4))["message_is"]
     except (ValueError, KeyError):
         return "other"
     if found == "question about a rule" and len(message.split()) < 5:       # “what do you do” names no situation
         return "other"
-    return {"rule": "rule", "question about a rule": "question"}.get(found, "other")
+    return {"rule": "rule", "question about a rule": "question", "how to": "how", "about the screen": "screen", "tell me when": "watch"}.get(found, "other")
 
 
 def meant(message):
@@ -246,7 +249,7 @@ def meant(message):
         return ""
     try:
         return rows.get(json.loads(conversation.turn(WHICH, dict(situations=list(rows), message=message[:300]), obj(message_is_about=TEXT(50), same_as=dict(type="string", enum=["none", *rows])),
-                                                     max_tokens=110, temperature=0, slot=2))["same_as"], "")
+                                                     max_tokens=110, temperature=0, slot=5))["same_as"], "")
     except (ValueError, KeyError):
         return ""
 

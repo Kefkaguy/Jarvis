@@ -452,6 +452,9 @@ class Agent:
     @staticmethod
     def take(handle):
         """(items, picture, corner, fingerprint) of a window right now."""
+        import monitors
+        if monitors.excluded(handle):
+            raise ValueError("This program is on the listener's list of private ones, so I neither look at it nor use it. Finish and tell them so.")
         image, corner = screen.picture(handle)
         return reading.read(handle, image, corner), image, corner, screen.fingerprint(image)
 

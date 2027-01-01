@@ -16,13 +16,15 @@ from mail import Mail
 from live import Live
 import atlas
 import finds
+from beside import Beside
 import learned
 import mind
 import memory
 import pc
 import you
 from desk import Desk
-from listener import Listener, name_in, only_name, request_in
+from called import addressed, name_in
+from listener import Listener, only_name, request_in
 from models_admin import Models
 from monitor import Monitor
 from native_style import STYLE
@@ -140,6 +142,8 @@ class App(QMainWindow):
         self.mind = self.brain.mind = mind.Mind(self.brain.call, self.atlas, lambda: self.chats, lambda: bridge.emit("mind", {}))
         self.chats.learn = self.mind.reflect
         self.minding = self.minded = 0.
+        self.beside = Beside(self)
+        self.brain.beside = self.chats.beside = self.beside_them
         self.chats.doing = lambda activity: self.brain.call("plan", track=None, learn=self.enabled("learn"), intent=dict(
             action="talk", reply="", topic="", family="keep", days=0, span=1, activity=activity))
         self.agenda = Agenda(lambda: bridge.emit("calendar", {}), lambda: self.brain.call("context", learn=False))
@@ -362,6 +366,26 @@ class App(QMainWindow):
         r.raise_for_status()
         return r.json()["request"], r.json().get("also", "")
 
+    def name_add(self, text):
+        """A further name to call him by. Takes some seconds, he tries it out first."""
+        import called
+        if not self.api:
+            raise Problem("His hearing is still waking up.", "Try again in a moment.")
+
+        def tried(name):
+            r = self.api.post(URL + "names/trial", json=dict(name=name), timeout=100)
+            r.raise_for_status()
+            return r.json()
+        rows = called.add(text, tried, self.transcribe)
+        self.signal.emit(self.listen_anew)
+        return rows
+
+    def listen_anew(self):
+        """The detector reads its names when it starts."""
+        if self.ear and not self.ear.once:
+            self.set_wake(False, once=True)
+            self.set_wake(True)
+
     def wake_ears(self):
         """The first sound of his name is enough, so the ears are awake before the sentence ends."""
         try:
@@ -384,7 +408,7 @@ class App(QMainWindow):
             text, also = heard
             if turn != self.turn or self.capturing:
                 return
-            if name_in(text) or name_in(also):
+            if addressed(text) or addressed(also):
                 self.sight.start()
                 self.hello() if only_name(text) else self.heard(request_in(text), spoken=True, also=also)
             elif open_mic:
@@ -438,7 +462,7 @@ class App(QMainWindow):
                     return
                 self.transcribing = False
                 named = bool(name_in(text) or name_in(also))
-                if sure == "maybe" and not named:
+                if sure != "follow" and (not named and sure == "maybe" or named and not addressed(text) and not addressed(also)):
                     # It only sounded like the name. Carry on as if nothing happened.
                     self.status = "Jarvis"
                     self.volume()
@@ -481,6 +505,7 @@ class App(QMainWindow):
         learned.FILE.unlink(missing_ok=True)
         finds.forget()
         self.mind.now = 0
+        self.beside.forget()
         self.prefs.remove("mind")
         task(lambda: self.atlas.ask("clear"))
         lib.clear_learning(self.listener)
@@ -604,6 +629,47 @@ class App(QMainWindow):
         if time.monotonic() - self.roomy > 12 and not (self.model_busy or self.chats.running or self.waiting):
             self.roomy = time.monotonic()
             self.job(memory.let_go, lambda _: None, lambda _: None)
+
+    # --- beside them: explaining, guiding, watching
+
+    def beside_them(self, purpose, message):
+        """What becomes of “how do I…”, “what is this” and “tell me when…”. Nothing, when the screen has no part in it."""
+        if purpose == "watch":
+            return "watch_for"
+        if purpose == "screen":
+            return "explain"
+        return "" if not self.beside.fits(message) else "do" if self.beside.way() == "do" else "guide"
+
+    def plan_for(self, task):
+        """He carries something out himself that was not ordered in the usual way."""
+        return dict(action="do", himself=True, reply="", family=self.family_ids is not None, context=self.activity, task=task[:600], on_screen=True, follow=False, wants=task[:300], earlier=[], said=[],
+                    known=dict(name="", notes=[], open_apps=[], activity=self.activity, recent_focus=[], last_results={}))
+
+    def ask_for(self, kind, text):
+        """The same as if they had said it, with what shall be done known already."""
+        if not self.chat_available():
+            return
+        self.interrupt()
+        self.typed, self.waiting = True, True
+        self.telling = dict(turn=self.turn, words=text, chat=self.thread, said=[], key="", typed=False)
+        plan = self.plan_for(text)
+        self.dispatch(plan if kind == "do" else dict(plan, action=kind), self.turn, text)
+
+    def take_over(self, goal):
+        self.ask_for("do", goal)
+
+    def told_later(self, text, did):
+        """Something he says by himself, in the conversation that is open."""
+        if self.thread and self.prefs.value("brain/savechat", True, type=bool):
+            self.chats.outcome(self.thread, text, deed=False, spoken=True, more=True, did=did)
+
+    def make_way(self, handle):
+        """What he shows must be seen: his own window steps aside and the other one comes forward."""
+        import screen
+        if self.isActiveWindow() or screen.user.GetForegroundWindow() != handle:
+            if self.isVisible() and self.frameGeometry().intersects(self.screen().availableGeometry()) and self.isActiveWindow():
+                self.showMinimized()
+            screen.raise_up(handle)
 
     def think_back(self):
         """Now and then, when nobody waits: new folders with work in them, the diary of yesterday, and how he shall speak. A model that rests is not woken for it more than once in two hours."""
@@ -761,21 +827,23 @@ class App(QMainWindow):
             return self.asked_to_erase(turn, text)
         if plan["action"] in ("locate", "copy_path"):
             return self.locate(plan, turn, text)
+        if plan["action"] == "do" and plan.get("on_screen") and not plan.get("himself") and self.beside.way() in ("explain", "guide"):       # they want to do it themselves
+            plan = dict(plan, action="guide")
         self.follow = plan.get("follow", False)
         self.surface.update()
         self.enforce_family()
         self.activity = plan["context"]
         self.context = ("Family   /   " if plan["family"] else "") + (plan["context"] or "Local assistant")
         action = plan["action"]
-        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach")
+        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you")
         self.searching = self.waiting
         self.acting = self.waiting
         self.status = "Finding a match…" if action == "search" else "Working on it…" if self.waiting else "Jarvis"
-        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach") and self.said != (turn, plan["reply"]):
+        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you") and self.said != (turn, plan["reply"]):
             self.say(plan["reply"], turn)
         if action == "search":
             self.told_chat(turn, "", music=dict(query=plan["topic"], **plan["direct"]))
-        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach"):
+        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you"):
             self.carry_out(plan, turn, text)
         elif action == "control":
             def used(outcome):
@@ -1075,11 +1143,17 @@ class App(QMainWindow):
                     show("Writing that down")
                     habit = learned.teach(self.meant(text, plan), plan["said"], pc.named_in(text))
                     done = dict(reply=learned.confirm(habit, conversation.script(plan["wants"]) == "Russian"), follow=False, music=None, did="learned a habit: " + habit["when"] + ": " + habit["does"])
+                elif kind in ("guide", "explain", "watch_for"):
+                    done = self.beside.handle(kind, text, show)
+                elif kind == "call_you":
+                    show("Trying out the name")
+                    rows = self.name_add(plan["name"])
+                    done = dict(reply=f"Very well, sir. {rows[-1]['text']} it is." if conversation.script(text) != "Russian" else f"Хорошо, сэр. Теперь я и {rows[-1]['text']}.", follow=False, music=None, did=f"listens to the name {rows[-1]['text']} as well")
                 elif kind == "weather":
                     show("Checking the weather")
                     done = self.agent.weather_now(plan["place"], text)
             except Exception as problem:     # the longer way can still get there
-                if kind in ("calendar", "mail", "show", "teach"):
+                if kind in ("calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you"):
                     reason = getattr(problem, "message", "")
                     if not reason:
                         logging.getLogger("jarvis").warning("%s", kind, exc_info=True)
@@ -1477,8 +1551,14 @@ class App(QMainWindow):
                 handled, outcome = self.agent.resume(text[:600], current, self.progress(turn))
                 if handled:
                     return dict(outcome=outcome)
+            guided = self.beside.heard(text[:300])
+            if guided is True:
+                return dict(outcome=dict(reply="", follow=True, music=None, did="went on with the guide"))
+            if guided:
+                return self.plan_for(guided)
             state["sounds_like_installed"] = pc.sounds_like(text[:600])
             state.update(self.sight.context(1.2 if spoken else 0))
+            state.update(self.beside.eyes.context())
             state["their_music"] = self.taste
             state.update(self.agenda.short())
             if self.mail.pending:
@@ -1797,6 +1877,7 @@ class App(QMainWindow):
         self.view.bridge.closed = True
         self.chats.close()
         self.agenda.close()
+        self.beside.close()
         self.atlas.close()
         task(self.mail.close)
         self.models.close()

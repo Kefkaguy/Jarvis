@@ -2,12 +2,13 @@ import { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { size, when } from '../format'
+import { Names, ScreenTab } from '../beside'
 import { act, memory, prefs, set } from '../store'
 import { ask, Button, complain, Group, Range, Segments, Switch, toast } from '../ui'
 
 const Set = ({ title, about, children }: { title: string; about?: string; children: ComponentChildren }) => <div class="item"><div class="grow"><div>{title}</div>{about && <div class="sub">{about}</div>}</div>{children}</div>
 const Flag = ({ k, title, about, off }: { k: string; title: string; about?: string; off?: boolean }) => <Set title={title} about={about}><Switch label={title} on={!!prefs.value[k]} disabled={off} change={v => set(k, v)} /></Set>
-const TABS = ['Voice', 'Listening', 'Personality', 'Appearance', 'Performance', 'Privacy', 'Permissions', 'Shortcuts', 'Updates'] as const
+const TABS = ['Voice', 'Listening', 'Screen', 'Personality', 'Appearance', 'Performance', 'Privacy', 'Permissions', 'Shortcuts', 'Updates'] as const
 export const SHORTCUTS: [string, string][] = [['Ctrl K', 'Search pages and commands'], ['Ctrl 1 – 9', 'Go to a page'], ['Ctrl N', 'New conversation'], ['Ctrl M', 'Microphone on or off'], ['Ctrl B', 'Close or open the side panels'], ['Esc', 'Close, or back to the command centre'], ['Ctrl Alt J', 'Talk to Jarvis from any program, if switched on']]
 
 export function Settings() {
@@ -21,10 +22,11 @@ export function Settings() {
         {voices?.russian.map((v: any) => <Set key={v.key} title={'Russian, ' + v.name} about={v.chosen ? 'In use' : ''}><Button onClick={() => call('app.voice', { key: v.key }).then(hear).catch(complain)}>{v.chosen ? 'Listen' : 'Use'}</Button></Set>)}
         <Set title="Loudness of his voice"><Range label="Voice loudness" min={20} max={100} value={p.voice_volume ?? 100} change={v => set('voice_volume', v)} style={{ width: '160px' }} /></Set>
         <Flag k="speak" title="Speak answers aloud" about="When off, he answers in writing only" /><Flag k="speak_typed" title="Also speak when I type a command" /></>}
-      {tab === 'Listening' && <><Flag k="wake" title="Listen for “Jarvis”" about="Checked on this PC, nothing is recorded" /><Flag k="overhear" title="Notice his name in the middle of a sentence" />
+      {tab === 'Listening' && <><Flag k="wake" title="Listen for his name" about="Checked on this PC, nothing is recorded" /><Names /><Flag k="overhear" title="Notice his name in the middle of a sentence" />
         <Set title="Keep listening after an answer" about="Without saying his name"><span class="mono" style="width:34px;text-align:right">{p.window} s</span><Range label="Seconds" max={30} value={p.window ?? 8} change={v => set('window', v)} style={{ width: '150px' }} /></Set>
         <Set title="Microphone" about="Follows Windows when set to automatic"><select class="field" style="width:240px" value={p.microphone ?? ''} onChange={e => set('microphone', e.currentTarget.value)}><option value="">Automatic</option>{(p.microphones ?? []).map((m: string) => <option key={m}>{m}</option>)}</select></Set>
         <Flag k="hotkey" title="Ctrl + Alt + J from any program" /></>}
+      {tab === 'Screen' && <ScreenTab />}
       {tab === 'Personality' && <><Set title="What he calls you" about={memory.value.name || 'Not set'}><Button onClick={() => ask({ title: 'What should he call you?', yes: 'Save', fields: [{ key: 'name', label: 'Name', value: memory.value.name, max: 50 }], done: v => v.name.trim() && call('app.remember', { kind: 'name', body: v.name }).catch(complain) })}>Change</Button></Set>
         <Flag k="checkin" title="Ask what I am working on when he starts" /><Flag k="occasional" title="Offer help now and then" about="Never during games, calls or full-screen programs" /><Flag k="reminders" title="Suggest a break after a long session" />
         <Set title="Break after"><span class="mono" style="width:54px;text-align:right">{p.minutes} min</span><Range label="Minutes" min={15} max={240} step={5} value={p.minutes ?? 60} change={v => set('minutes', v)} style={{ width: '150px' }} /></Set>
@@ -34,7 +36,6 @@ export function Settings() {
         <Flag k="startup" title="Start with Windows, quietly in the tray" /><Flag k="stay" title="Keep listening when the window is closed" /><Set title="Downloads at the same time"><Segments label="Downloads" options={[['1', '1'], ['2', '2'], ['4', '4']]} value={String(p.parallel ?? 2) as any} change={v => set('parallel', +v)} /></Set></>}
       {tab === 'Privacy' && <><Set title="Keep conversations"><select class="field" style="width:150px" value={String(p.keep ?? 0)} onChange={e => set('keep', +e.currentTarget.value)}><option value="0">Until deleted</option><option value="365">One year</option><option value="90">90 days</option><option value="30">30 days</option><option value="7">7 days</option></select></Set>
         <Flag k="savechat" title="Keep what is said aloud and on the command page" about="When off, those conversations are gone with the next start" />
-        <Flag k="look" title="Look at the window in front" about="When you call him or start to type, so he knows what you mean. The picture is not stored and never leaves this PC. Private windows and password managers are left out" />
         <Flag k="live" title="Show his work in the conversation" about="The window he uses and his mouse, while he does something for you. Nothing is stored" />
         <Flag k="diary" title="Note what I am doing" about="One sentence every few hours in Memory, Activity" off={p.look === false} />
         <Set title="Note it every"><Segments label="Hours between notes" options={[['1', '1 h'], ['2', '2 h'], ['3', '3 h'], ['6', '6 h']]} value={String(p.diary_hours ?? 2) as any} change={v => set('diary_hours', +v)} /></Set>

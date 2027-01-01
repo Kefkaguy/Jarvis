@@ -52,7 +52,8 @@ def title(handle):
 
 
 def private(handle, name=""):
-    return bool(PRIVATE.search(name + " " + title(handle)))
+    import monitors
+    return bool(PRIVATE.search(name + " " + title(handle))) or monitors.excluded(handle, name)
 
 
 def picture(handle):
@@ -244,7 +245,8 @@ class Sight:
         seen = self.result(wait)
         if not seen:
             return {}
-        return dict(on_their_screen=dict(doing=seen["doing"], details=seen["details"], program=seen["program"],
+        import monitors
+        return dict(**monitors.context(), on_their_screen=dict(doing=seen["doing"], details=seen["details"], program=seen["program"],
                                          **({"about_program": known} if (known := about(seen["window"])) else {})))
 
     def note(self):
