@@ -4,6 +4,7 @@ from datetime import datetime
 import base64
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -45,9 +46,30 @@ class Atlas:
                     if attempt:
                         raise Problem("The file search did not start.", "Repair it under Models.") from None
         answer = json.loads(raw)
+        if set(answer) == {"error"} and re.search("malformed|not a database|corrupt", answer["error"]) and not more.get("again"):
+            self.anew()
+            return self.ask(op, **more, again=True)
         if set(answer) == {"error"}:
             raise ValueError("The search failed: " + answer["error"])
         return answer
+
+    def anew(self):
+        """A damaged index is made again from the same folders. Nothing in it exists only there."""
+        with self.lock:
+            if self.proc:
+                self.proc.kill()
+                self.proc.wait(5)
+                self.proc = None
+            for tail in ("", "-wal", "-shm"):
+                Path(self.paths[1] + tail).unlink(missing_ok=True)
+        if (kept := self.kept()):
+            self.ask("roots", set=kept, again=True)
+
+    def kept(self):
+        try:
+            return [p for p in json.loads(Path(self.paths[1] + ".folders").read_text(encoding="utf8")) if isinstance(p, str)]
+        except (OSError, ValueError):
+            return []
 
     def close(self):
         self.closed = True
@@ -60,7 +82,9 @@ class Atlas:
         return self.ask("roots")["roots"]
 
     def allow(self, paths):
-        return self.ask("roots", set=[str(p) for p in paths])["roots"]
+        rows = self.ask("roots", set=[str(p) for p in paths])["roots"]
+        Path(self.paths[1] + ".folders").write_text(json.dumps([r["path"] for r in rows], ensure_ascii=False), encoding="utf8")
+        return rows
 
     def search(self, texts=(), sources=("file",), **more):
         if "file" in sources and permissions.rule("find_files") == "off":

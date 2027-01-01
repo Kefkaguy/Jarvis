@@ -161,3 +161,19 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 | In the real app on drawn windows: export, explain, selection, wait, full disk, private program | all answered |
 | On real Windows with an own small window | selection read, clicks pass through, left out of pictures, focus stays |
 | Not tested | real programs of the owner, more than one real screen, a real microphone with a new name, offers over a working day |
+
+## 4.5.1, memory over a long time
+
+`python tools/long_run.py FOLDER_WITH_EXES [OLD_BRAIN_EXE]` lives through this in half a minute, with the real Rust programs and a clock that is set forward. The first two parts also run with the unit tests.
+
+| What | Result |
+|---|---|
+| A working day of eight hours with known truth, two projects, films, chat, a game, a break | the right project or none for 90 % of the day, a change is seen after 2 to 4 minutes, the end of work after 10 |
+| Working times of that day | 165 of 169 and 93 of 95 minutes |
+| Sixty days, 363 entries | none lost, long tasks paused and not gone, 122 KB |
+| A file damaged in the middle | goes on from the copy, nothing lost |
+| A memory written by the program of version 4.2, 300 entries with other alphabets | taken over letter by letter, the old file kept |
+| Two projects with the same parts, every task state, with the real model | all right, twice in a row |
+| Comparing facts | 15 of 17. A second pet can still replace the first one, which stays readable and can be brought back |
+| The owner's real folders, one run with permission | 54,700 files, names after 3.5 s, 15 MB |
+| Still open | weeks of real use by a person, the owner's own memory file, and a whole real working day |

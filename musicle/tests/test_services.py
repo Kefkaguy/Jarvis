@@ -952,34 +952,147 @@ class Mind(unittest.TestCase):
 
     def test_newer_replaces_and_stays_readable(self):
         self.mind.keep("They are in class 8")
-        self.answers = [dict(number=1, different="class 9", relation="newer")]
+        self.answers = [dict(matter="their class", which="They are in class 8"), dict(relation="changed")]
         self.assertEqual(self.mind.keep("They are in class 9"), "kept")
         self.assertEqual((self.bodies(), self.bodies("old")), (["They are in class 9"], ["They are in class 8"]))
-        self.answers = [dict(number=1, different="", relation="same")]
+        self.answers = [dict(matter="their class", which="They are in class 9"), dict(relation="the same")]
         self.assertEqual(self.mind.keep("They go to class 9"), "known")
         r = self.mind.memories()[0]
         self.assertEqual((r["heard"], r["sure"] > .8), (2, True))
+        self.answers = [dict(matter="a pet", which="none of them")]
+        self.mind.keep("They have a cat")
+        self.assertEqual(len(self.bodies()), 2)
+
+    def test_the_page_hears_of_everything_that_is_learned(self):
+        told = []
+        self.mind = self.module.Mind(self.call, self.atlas, notify=lambda: told.append(1))
+        self.mind.keep("They live in Hamburg")
+        self.assertEqual(len(told), 1)
+        self.answers = [dict(matter="home", which="They live in Hamburg"), dict(relation="the same")]
+        self.mind.keep("Hamburg is their home")
+        self.mind.keep("Fix the door", "open")
+        self.answers = [dict(thing="the door")]
+        self.mind.keep("The door is fixed", "finished", proof="the door works now")
+        self.assertEqual(len(told), 4)
+        with self.assertRaises(TypeError):        # a callback in the wrong place is an error and no silence
+            self.module.Mind(self.call, self.atlas, lambda: None, lambda: None)
 
     def test_what_was_only_seen_does_not_overrule_what_was_said(self):
         self.mind.keep("They live in Hamburg", source="told")
-        self.answers = [dict(number=1, different="Berlin", relation="newer")]
+        self.answers = [dict(matter="home", which="They live in Hamburg"), dict(relation="changed")]
         self.mind.keep("They live in Berlin", source="seen")
         self.assertEqual((self.bodies(), self.bodies("doubt")), (["They live in Hamburg"], ["They live in Berlin"]))
 
-    def test_done_things_leave_the_list_and_time_runs_out(self):
-        self.mind.keep("Fix the door", "open")
-        self.answers = [dict(number=1, different="", relation="finishes")]
-        self.assertEqual(self.mind.keep("The door is fixed", "finished"), "finished")
-        self.assertEqual(self.bodies("done"), ["Fix the door"])
+    def projects(self, *names):
+        return [self.call("project", name=n, source="told")["id"] for n in names]
+
+    def task(self, body, project=0):
+        return self.call("save", kind="open", body=body, source="talk", sure=.8, project=project)["id"]
+
+    def states(self):
+        return {(r["body"], r["project"]): r["state"] for r in self.mind.memories(all=True)}
+
+    def test_two_projects_with_the_same_parts_are_never_mixed_up(self):
+        a, b = self.projects("Vokino", "SnapEgg")
+        for p in (a, b):
+            self.task("Fix the inventory", p)
+        self.answers = [dict(thing="the inventory")]
+        self.assertEqual(self.mind.keep("The inventory of SnapEgg works", "finished", project=b, proof="the inventory in snapegg works"), "finished")
+        self.assertEqual(self.states(), {("Fix the inventory", a): "", ("Fix the inventory", b): "done"})
+        self.task("Draw the inventory icon", b)
+        self.answers = [dict(thing="the inventory")]       # which one? Then he does not guess
+        self.assertEqual(self.mind.keep("The inventory works", "finished", proof="the inventory works now"), "unclear")
+        self.assertEqual(self.states()[("Fix the inventory", a)], "")
+        self.assertEqual(self.bodies("doubt"), ["The inventory works"])
+        open_ones = [r for r in self.mind.memories() if r["kind"] == "open"]
+        self.assertEqual({r["project"] for r in self.mind.can_mean("The inventory works", open_ones)}, {a, b})       # the page offers both
+        # A decision for one project is not even shown to the model beside the one of the other.
+        self.call("save", kind="decision", body="We use Postgres", source="talk", sure=.8, project=a)
+        self.assertEqual(self.mind.keep("We use SQLite", "decision", project=b), "kept")
+        self.assertEqual(self.answers, [])
+        self.assertIn("We use Postgres", self.bodies())
+
+    def test_the_states_of_a_task(self):
+        self.task("Paint the door")
+        for kind, state in (("paused", "paused"), ("resumed", ""), ("waiting", "waiting"), ("dropped", "dropped")):
+            self.answers = [dict(thing="the door")]
+            self.assertEqual(self.mind.keep("The door", kind, proof=f"the door, {kind}"), kind)
+            self.assertEqual(self.states()[("Paint the door", 0)], state, kind)
+        self.answers = [dict(thing="the roof")]
+        self.assertEqual(self.mind.keep("The roof of it", "dropped", proof="forget the roof"), "")       # nothing that could be given up
+
+    def test_rest_is_not_the_end(self):
+        old, done = self.task("Translate the app"), self.task("Write the page")
+        self.call("mend", id=done, how="done")
+        with patch.object(self.module.time, "time", lambda at=time.time() + 50 * 86400: at):
+            self.mind.rest()
+        self.assertEqual(self.states(), {("Translate the app", 0): "paused", ("Write the page", 0): "done"})
+        self.assertEqual([r["body"] for r in self.mind.memories()], ["Translate the app"])       # still on the list
+        with patch.object(self.module.time, "time", lambda at=time.time() + 400 * 86400: at):
+            self.mind.rest()
+        self.assertEqual(self.states(), {("Translate the app", 0): "paused", ("Write the page", 0): "archived"})
+        self.call("mend", id=old, how="again")
+        self.assertEqual(self.states()[("Translate the app", 0)], "")
         self.call("save", kind="learned", body="They have an exam", until=int(time.time()) - 5)
-        self.assertEqual((self.bodies(), self.bodies("over")), ([], ["They have an exam"]))
+        self.mind.memories()
+        self.assertEqual(self.bodies("over"), ["They have an exam"])
+
+    def test_the_project_in_front_comes_to_an_end(self):
+        a, = self.projects("Vokino")
+        now = [time.time()]
+        look = lambda app, title, minutes: [(now.__setitem__(0, now[0] + 15), self.mind.observe(dict(app=app, title=title))) for _ in range(minutes * 4)]
+        with patch.object(self.module.time, "time", lambda: now[0]):
+            look("chrome", "Vokino - Google Chrome", 4)
+            self.assertEqual(self.mind.now, a)
+            look("chrome", "Ten goals - YouTube", 8)
+            self.assertEqual(self.mind.now, a)        # a short break is no change
+            look("chrome", "Ten goals - YouTube", 6)
+            self.assertEqual(self.mind.now, 0)        # the same browser, and still he is no longer on it
+            self.assertEqual([p["id"] for p in self.mind.recent()], [a])
+            look("chrome", "Vokino - Google Chrome", 4)
+            now[0] += 3600      # the PC slept, and nobody looked meanwhile
+            self.assertEqual(self.mind.now, 0)
+
+    def test_a_manner_grows_and_their_own_word_stands_above_it(self):
+        import sqlite3
+        db = sqlite3.connect(":memory:")
+        db.execute("create table messages(role,body,chat)")
+        for n in range(20):
+            db.execute("insert into messages values('user',?,'c')", (f"message {n}",))
+        self.mind.chats = lambda: type("C", (), dict(rows=lambda s, q, *a: db.execute(q, a).fetchall()))()
+        seen = lambda rule, clear="clearly": dict(shows=[1, 2], they="x", rule=rule, how_clear=clear)
+        self.answers = [seen("Answer in one short sentence"), seen("Join in when they joke")]
+        self.assertEqual(self.mind.fit_in(["length", "humour"]), 2)
+        self.answers = [seen("Answer in one short sentence"), seen("", "not at all")]
+        self.mind.fit_in(["length", "humour"])
+        sure = {r["chat"]: round(r["sure"], 2) for r in self.mind.memories()}
+        self.assertEqual(sure, {"aspect length": .75, "aspect humour": .4})       # one grows, one fades
+        self.answers = [dict(they_are="separate"), dict(they_are="opposite"), dict(they_are="opposite")]      # the newest entry is asked about first
+        self.mind.keep("Explain everything at length", "manner", "told")
+        self.assertEqual(sorted(self.bodies()), ["Explain everything at length", "Join in when they joke"])
 
     def test_only_what_was_really_said_is_kept(self):
-        self.answers = [dict(m1="fact", m2="order"), dict(body="They have 3 dogs"), dict(m1="fact"), dict(body="They have a dog called Rex"), dict(name="", it_is="nothing"), dict(holds="for good")]
+        self.answers = [dict(m1="fact", m2="order"), dict(body="They have 3 dogs"), dict(m1="fact"), dict(body="They have a dog called Rex"), dict(name=""), dict(holds="for good")]
         self.assertEqual(self.mind.reflect(["I have dogs", "open chrome"]), 0)      # three were never mentioned
         self.assertEqual(self.mind.reflect(["I moved house"]), 1)
         self.assertEqual(self.bodies(), ["I moved house"])      # Rex only stands in the question, so their own words are taken
         self.assertEqual(self.answers, [])
+
+    def test_a_damaged_index_is_made_again(self):
+        top = self.folder / "files"
+        top.mkdir()
+        (top / "taxes.txt").write_text("x", encoding="utf8")
+        self.atlas.allow([top])
+        self.atlas.proc.kill()
+        self.atlas.proc.wait(5)
+        for f in self.folder.glob("a.sqlite*"):
+            if f.suffix != ".folders":
+                f.write_bytes(b"no database at all" * 400) if f.name == "a.sqlite" else f.unlink()
+        self.assertEqual(self.atlas.ask("state")["error"], "")       # opened anew instead of failing for ever
+
+    def test_sixty_days_and_a_working_day(self):
+        done = subprocess.run([sys.executable, "-X", "utf8", Path(__file__).parents[2] / "tools/long_run.py", BUILT], capture_output=True, text=True, encoding="utf8", timeout=90)
+        self.assertEqual(done.returncode, 0, done.stdout[-1500:] + done.stderr[-800:])
 
     def test_projects_are_one_under_every_spelling(self):
         same = self.module.same_name

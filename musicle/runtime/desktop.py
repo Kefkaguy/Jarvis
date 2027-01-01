@@ -139,7 +139,7 @@ class App(QMainWindow):
                            lambda: self.prefs.value("brain/savechat", True, type=bool))
         self.chats.waits = self.brain.waits_for
         self.atlas = atlas.atlas
-        self.mind = self.brain.mind = mind.Mind(self.brain.call, self.atlas, lambda: self.chats, lambda: bridge.emit("mind", {}))
+        self.mind = self.brain.mind = mind.Mind(self.brain.call, self.atlas, lambda: self.chats, notify=lambda: bridge.emit("mind", {}))
         self.chats.learn = self.mind.reflect
         self.minding = self.minded = 0.
         self.beside = Beside(self)
@@ -566,7 +566,7 @@ class App(QMainWindow):
         opts = {key: self.enabled(key) for key in ("learn", "tracking", "projects", "reminders")}
         result = self.brain.call("tick", **opts, minutes=self.prefs.value("brain/minutes", 60, type=int))
         context = result["context"]
-        if result.get("app") and opts["projects"] and opts["tracking"]:
+        if opts["projects"] and opts["tracking"]:       # also when nothing is in front or nobody is there, so that a project comes to an end
             self.job(lambda: self.mind.observe(result), lambda _: None, lambda _: None)
         self.activity = context
         self.context = ("Family   /   " if self.family_ids is not None else "") + (context or "Local assistant")

@@ -573,6 +573,8 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
         memo = {k: known[k] for k in (*([] if few else ["notes"]), "project", "last_project", "unfinished", "decided", "said_before", "those_days") if known.get(k)}
         if known.get("manner"):
             lines.append("How they want you to be. This comes before everything said above about your manner: " + "; ".join(known["manner"]))
+        if known.get("noticed"):
+            lines.append("What you noticed about how they talk. Fit in where it suits the moment, without a word about it: " + "; ".join(known["noticed"]))
         habits = learned.shown()
         lines.append("What they taught you to do when they say something: " + ("; ".join(habits.values()) if habits else "nothing yet") + " When they ask what you do in such a case, answer from "
                      "this list alone, in one sentence. For what is not in it they have taught you nothing, and you say so.")

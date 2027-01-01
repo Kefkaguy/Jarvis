@@ -9,7 +9,7 @@ import { ask, Button, complain, Empty, Group, Icon, IconButton, toast } from './
 
 interface Entry { id: number; kind: string; body: string; at: number; source: string; sure: number; until: number; project: number; proof: string; chat: string; heard: number; state: string; next: number; last: number }
 interface Project { id: number; name: string; folder: string; about: string; state: string; last: number; seconds: number; week: number }
-interface Mind { memories: Entry[]; projects: Project[]; days: { id: number; body: string; day: string; at: number }[]; now: number; folders: { path: string; files: number }[]; index: any; follows: boolean; usual: { path: string; name: string }[] }
+interface Mind { memories: Entry[]; projects: Project[]; days: { id: number; body: string; day: string; at: number }[]; now: number; folders: { path: string; files: number }[]; index: any; follows: boolean; recent: number[]; choices: Record<string, number[]>; usual: { path: string; name: string }[] }
 export const mind = signal<Mind | null>(null)
 export const learn = () => call<Mind>('app.mind', { all: true }).then(m => { mind.value = m }).catch(complain)
 on('mind', () => { if (mind.value) learn() })
@@ -18,18 +18,21 @@ const KIND: [string, string][] = [['', 'Everything'], ['about', 'About you'], ['
 const group = (e: Entry) => e.kind === 'note' || e.kind === 'learned' ? 'about' : e.kind
 const day = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
 const source = (e: Entry) => e.source === 'told' ? 'You told him' : e.source === 'seen' ? 'He noticed it' : 'From what you said'
-const STATE: Record<string, string> = { old: 'Replaced', done: 'Done', over: 'Over', doubt: 'Not sure' }
+const STATE: Record<string, string> = { old: 'Replaced', done: 'Completed', dropped: 'Abandoned', archived: 'Archived', over: 'Over', doubt: 'Not sure', paused: 'Paused', waiting: 'Waiting' }
+/** What can become of a task. Paused and waiting ones stay on the list. */
+const TASK: [string, string][] = [['back', 'Active'], ['paused', 'Paused'], ['waiting', 'Waiting'], ['done', 'Completed'], ['dropped', 'Abandoned'], ['archived', 'Archived']]
+const lives = (e: Entry) => e.state === '' || e.state === 'paused' || e.state === 'waiting'
 const mend = (id: number, how: string, more = {}) => call('app.mend', { id, how, ...more }).then(learn).catch(complain)
 
 /** How sure he is, as a line that fills. */
 const Sure = ({ e }: { e: Entry }) => <span class="k-sure" title={`${Math.round(e.sure * 100)} percent sure${e.heard > 1 ? `, heard ${e.heard} times` : ''}`}><i style={{ width: e.sure * 100 + '%' }} /></span>
 function Line({ e, plain }: { e: Entry; plain?: boolean }) {
-  const [more, open] = useState(false), m = mind.value!, p = m.projects.find(p => p.id === e.project), newer = e.next && m.memories.find(x => x.id === e.next), past = e.state !== '' && e.state !== 'doubt'
+  const [more, open] = useState(false), m = mind.value!, p = m.projects.find(p => p.id === e.project), newer = e.next && m.memories.find(x => x.id === e.next), past = !lives(e) && e.state !== 'doubt'
   const edit = () => ask({ title: 'Correct him', yes: 'Save', fields: [{ key: 'body', label: 'What is right?', area: true, value: e.body }], done: v => v.body.trim() && call('app.rewrite', { id: e.id, body: v.body }).then(learn).catch(complain) })
   return <div class={'item k-item ' + (past ? 'past' : '')}><button type="button" class="grow k-body" aria-expanded={more} onClick={() => open(!more)}><span class="text">{e.body}</span>
-    <span class="sub"><Sure e={e} />{past ? `${STATE[e.state]} · ` : ''}{source(e)}, {day(e.at)}{p && !plain ? ` · ${p.name}` : ''}{e.until && !past ? ` · until ${day(e.until)}` : ''}</span>
+    <span class="sub"><Sure e={e} />{e.state ? <b class={'k-state s-' + e.state}>{STATE[e.state]}</b> : ''}{source(e)}, {day(e.at)}{p && !plain ? ` · ${p.name}` : ''}{e.until && !past ? ` · until ${day(e.until)}` : ''}</span>
     {more && <span class="k-more">{e.proof && <span>“{e.proof}”</span>}{newer && <span>Now: {newer.body}</span>}{!e.proof && !newer && <span>{e.source === 'told' ? 'Your own words.' : 'Worked out from how you write and what you do.'}</span>}</span>}</button>
-    <div class="tools">{past ? <IconButton icon="again" label="This is still true" onClick={() => mend(e.id, 'back')} /> : <>{e.kind === 'open' && <IconButton icon="check" label="Done" onClick={() => mend(e.id, 'done')} />}{e.sure < 1 && e.kind !== 'open' && <IconButton icon="check" label="That is right" onClick={() => mend(e.id, 'right')} />}<IconButton icon="edit" label="Correct" onClick={edit} /></>}
+    <div class="tools">{e.kind === 'open' && e.state !== 'doubt' && <select class="field k-pick" aria-label="State of this task" value={e.state || 'back'} onChange={x => mend(e.id, x.currentTarget.value)}>{TASK.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>}{e.kind === 'open' ? (past ? null : <IconButton icon="edit" label="Correct" onClick={edit} />) : past ? <IconButton icon="again" label="This is still true" onClick={() => mend(e.id, 'back')} /> : <>{e.sure < 1 && <IconButton icon="check" label="That is right" onClick={() => mend(e.id, 'right')} />}<IconButton icon="edit" label="Correct" onClick={edit} /></>}
       <IconButton icon="trash" label="Forget for good" onClick={() => mend(e.id, 'forget')} /></div></div>
 }
 
@@ -44,9 +47,10 @@ function Start() {
 export function Known() {
   const m = mind.value, [kind, only] = useState('')
   if (!m) return null
-  const rows = m.memories.filter(e => kind === 'before' ? e.state !== '' && e.state !== 'doubt' : e.state === '' && (!kind || group(e) === kind)), doubts = kind ? [] : m.memories.filter(e => e.state === 'doubt'), count = (k: string) => m.memories.filter(e => k === 'before' ? e.state !== '' && e.state !== 'doubt' : e.state === '' && (!k || group(e) === k)).length
+  const rows = m.memories.filter(e => kind === 'before' ? !lives(e) && e.state !== 'doubt' : lives(e) && (!kind || group(e) === kind)), doubts = kind ? [] : m.memories.filter(e => e.state === 'doubt'), count = (k: string) => m.memories.filter(e => k === 'before' ? !lives(e) && e.state !== 'doubt' : lives(e) && (!k || group(e) === k)).length
   return <><Start />
-    {doubts.map(e => { const old = m.memories.find(x => x.id === e.next); return <div class="k-doubt" key={e.id}><h3>Which is right?</h3><button type="button" onClick={() => mend(e.id, 'right').then(() => old && mend(old.id, 'replaced', { next: e.id }))}>{e.body}<small>{source(e)}, {day(e.at)}</small></button>{old && <button type="button" onClick={() => mend(old.id, 'right').then(() => mend(e.id, 'forget'))}>{old.body}<small>{source(old)}, {day(old.at)}</small></button>}</div> })}
+    {doubts.filter(e => e.kind === 'open').map(e => <div class="k-doubt" key={e.id}><h3>“{e.body}”. Which one is that?</h3>{(m.choices[e.id] ?? []).map(id => m.memories.find(x => x.id === id)).filter(Boolean).map(x => <button type="button" key={x!.id} onClick={() => mend(x!.id, 'done').then(() => mend(e.id, 'forget'))}>{x!.body}<small>{m.projects.find(p => p.id === x!.project)?.name ?? 'No project'}</small></button>)}<button type="button" onClick={() => mend(e.id, 'done')}>Something else, just note it</button></div>)}
+    {doubts.filter(e => e.kind !== 'open').map(e => { const old = m.memories.find(x => x.id === e.next); return <div class="k-doubt" key={e.id}><h3>Which is right?</h3><button type="button" onClick={() => mend(e.id, 'right').then(() => old && mend(old.id, 'replaced', { next: e.id }))}>{e.body}<small>{source(e)}, {day(e.at)}</small></button>{old && <button type="button" onClick={() => mend(old.id, 'right').then(() => mend(e.id, 'forget'))}>{old.body}<small>{source(old)}, {day(old.at)}</small></button>}</div> })}
     <div class="k-kinds">{KIND.filter(([k]) => !k || count(k)).map(([k, n]) => <button type="button" key={k} class="t-kind" aria-pressed={kind === k} onClick={() => only(k)}>{n}<small>{count(k)}</small></button>)}</div>
     {rows.length ? <div class="list">{rows.map(e => <Line key={e.id} e={e} />)}</div> : <Empty title="Nothing yet"><p>Talk with him, say “Jarvis, remember that…”, or add a note.</p></Empty>}</>
 }
@@ -58,10 +62,10 @@ export function Projects() {
   if (!m) return null
   const change = (p?: Project) => ask({ title: p ? 'Change project' : 'New project', yes: 'Save', fields: [{ key: 'name', label: 'Name', value: p?.name, max: 60 }, { key: 'about', label: 'What is it?', value: p?.about, area: true, max: 300 }], done: v => v.name.trim() && call('app.project', { id: p?.id ?? 0, name: v.name, about: v.about }).then(learn).catch(complain) })
   return <><Start /><div class="row" style="justify-content:flex-end;margin-bottom:10px"><Button kind="plain" icon="plus" onClick={() => change()}>New project</Button></div>
-    {m.projects.length ? <div class="k-projects">{m.projects.map(p => { const open = m.memories.filter(e => e.project === p.id && e.kind === 'open' && e.state === ''), mine = one?.id === p.id; return <section class={'k-project ' + (mine ? 'on' : '')} key={p.id}>
-      <button type="button" class="k-head" aria-expanded={mine} onClick={() => show(p.id)}><span class="grow"><b>{p.name}{m.now === p.id && <em>Now</em>}</b><span>{p.about || (p.folder ? p.folder.split('\\').slice(-2).join(' / ') : 'Named by you')}</span></span>
+    {m.projects.length ? <div class="k-projects">{m.projects.map(p => { const open = m.memories.filter(e => e.project === p.id && e.kind === 'open' && lives(e)), mine = one?.id === p.id; return <section class={'k-project ' + (mine ? 'on' : '')} key={p.id}>
+      <button type="button" class="k-head" aria-expanded={mine} onClick={() => show(p.id)}><span class="grow"><b>{p.name}{m.now === p.id ? <em>Now</em> : m.recent.includes(p.id) && <em class="was">Recently</em>}</b><span>{p.about || (p.folder ? p.folder.split('\\').slice(-2).join(' / ') : 'Named by you')}</span></span>
         <span class="k-facts"><span class="mono">{when(p.last)}</span>{p.week >= 60 && <span class="mono">{span(p.week)} this week</span>}{open.length > 0 && <span class="ion">{open.length} to finish</span>}</span><Icon name="down" /></button>
-      {mine && <div class="k-inside">{['open', 'decision', 'goal', 'learned', 'note'].map(k => { const rows = one.memories.filter((e: Entry) => e.kind === k && (e.state === '' || k === 'open' && e.state === 'done')); return rows.length ? <div key={k}><Group title={{ open: 'To finish', decision: 'Decided', goal: 'Aims', learned: 'About it', note: 'Notes' }[k]!} /><div class="list">{rows.map((e: Entry) => <Line key={e.id} e={e} plain />)}</div></div> : null })}
+      {mine && <div class="k-inside">{['open', 'decision', 'goal', 'learned', 'note'].map(k => { const rows = one.memories.filter((e: Entry) => e.kind === k && (lives(e) || k === 'open' && e.state === 'done')); return rows.length ? <div key={k}><Group title={{ open: 'To finish', decision: 'Decided', goal: 'Aims', learned: 'About it', note: 'Notes' }[k]!} /><div class="list">{rows.map((e: Entry) => <Line key={e.id} e={e} plain />)}</div></div> : null })}
         {one.files.length > 0 && <><Group title="Changed last" /><FileList items={one.files.map((f: any) => ({ id: f.id, name: f.name, folder: f.folder, kind: f.kind, size: f.size, at: f.at, match: 'name' }))} most={5} /></>}
         <div class="row k-foot"><Button icon="chat" onClick={() => tell(`Where did we leave off with ${p.name}?`)}>Where did we leave off?</Button><span class="grow" /><IconButton icon="edit" label="Change" onClick={() => change(p)} /><IconButton icon="no" label="This is no project" onClick={() => call('app.project', { id: p.id, state: 'no' }).then(learn).catch(complain)} /></div></div>}</section> })}</div>
       : <Empty title="No projects yet"><p>{m.folders.length ? 'He looks for them in your folders while nobody needs him.' : 'Allow him some folders, or tell him what you are making.'}</p></Empty>}</>

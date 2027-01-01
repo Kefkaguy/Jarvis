@@ -239,13 +239,20 @@ class Desk(Files, Meeting):
     @method
     def mind(self, all=False):
         """Everything the memory page shows."""
-        m, prefs = self.a.mind, self.a.prefs
-        return dict(memories=m.memories(all=all), projects=m.projects(), days=self.a.brain.call("days", most=60)["days"], now=m.now, folders=self.a.atlas.folders(), index=self.a.atlas.ask("state"),
+        m = self.a.mind
+        rows = m.memories(all=True)
+        tasks = [r for r in rows if r["kind"] == "open" and r["state"] in mind.LIVING]
+        # “The inventory works”, and two projects have one: these are the ones it can mean.
+        choices = {r["id"]: [t["id"] for t in m.can_mean(r["body"], tasks)] for r in rows if r["kind"] == "open" and r["state"] == "doubt"}
+        return dict(choices=choices, recent=[p["id"] for p in m.recent()], memories=rows if all else [r for r in rows if r["state"] in mind.LIVING], projects=m.projects(), days=self.a.brain.call("days", most=60)["days"], now=m.now, folders=self.a.atlas.folders(), index=self.a.atlas.ask("state"),
                     follows=self.a.enabled("tracking") and self.a.enabled("projects"), usual=atlas.usual())
 
     @method
     def mend(self, id, how, project=0, kind="", next=0):
-        if how == "forget":
+        own = next((r for r in self.a.mind.memories(all=True) if r["id"] == id), {}) if how == "forget" else {}
+        if own.get("kind") == "manner" and own["source"] == "seen" and own["state"] == "":
+            self.a.brain.call("mend", id=id, how="over")       # he remembers that this was thrown out, or he would notice it again next week
+        elif how == "forget":
             self.a.brain.call("forget", id=id)
         else:
             self.a.brain.call("mend", id=id, how=how, project=project, kind=kind, next=next)

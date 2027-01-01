@@ -207,6 +207,7 @@ fn main() -> Result<()> {
     }
     let [file, table] = args.as_slice() else { bail!("atlas DATABASE WORDS, or atlas --pack MODEL VOCABULARY WORDS") };
     std::panic::set_hook(Box::new(|_| {})); // an odd PDF is no news
+    store::sound(file);
     let db = store::open(file)?;
     let with = Shared { words: Arc::new(RwLock::new(None)), places: Arc::new(RwLock::new(Places::load(&db)?)) };
     let (tell, orders) = mpsc::channel();

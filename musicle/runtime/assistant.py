@@ -360,7 +360,7 @@ class Brain:
         except Exception as problem:        # he answers without it rather than not at all
             print("Nothing recalled:", type(problem).__name__, str(problem)[:120])
             found = {}
-        return dict(dict(notes=found.pop("notes", context["notes"])[:14]), **{dict(manner="how_they_want_you_to_be", project="their_project").get(k, k): v for k, v in found.items()})
+        return dict(dict(notes=found.pop("notes", context["notes"])[:14]), **{dict(manner="how_they_want_you_to_be", noticed="how_they_talk", project="their_project").get(k, k): v for k, v in found.items()})
 
     def waits_for(self):
         """The question about a habit he asked last, as long as it can still be answered."""

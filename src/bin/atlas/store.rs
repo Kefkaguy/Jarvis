@@ -8,6 +8,15 @@ use std::{collections::{HashMap, HashSet}, path::Path, sync::{Arc, RwLock}};
 /// Letters in one part of a text. Every part has a place of its own, so a detail deep inside still counts.
 const PART: usize = 700;
 
+/// The index holds nothing that cannot be read again. So one that cannot be opened is thrown away and made anew.
+pub fn sound(path: &Path) {
+    let whole = Connection::open(path).and_then(|db| db.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))).is_ok();
+    if !whole {
+        for tail in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{tail}", path.display()));
+        }
+    }
+}
 pub fn open(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
     db.busy_timeout(std::time::Duration::from_secs(20))?;

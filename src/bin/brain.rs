@@ -207,6 +207,7 @@ impl State {
                 self.family = false;
             }
             "clear" => {
+                unsafe_copy(db);
                 db.execute_batch(
                     "BEGIN;DELETE FROM listens;DELETE FROM focus;DELETE FROM approved;DELETE FROM tastes;DELETE FROM journal;DELETE FROM profile;DELETE FROM app_activity;DELETE FROM apps;DELETE FROM projects;DELETE FROM spans;COMMIT;",
                 )?;
@@ -373,11 +374,11 @@ impl State {
             // --- what he knows, with where it comes from and how sure it is
             "memories" => {
                 // Time decides too: what was only meant for a while is over when the while is over.
-                db.execute("UPDATE journal SET state='over' WHERE state='' AND until>0 AND until<?", [now()])?;
+                db.execute("UPDATE journal SET state='over' WHERE state='' AND kind<>'open' AND until>0 AND until<?", [now()])?;
                 let all = yes(v, "all");
                 let mut q = db.prepare(
                     "SELECT id,kind,body,at,source,sure,until,project,proof,chat,heard,state,next,last FROM journal WHERE kind IN ('note','learned','like','decision','open','goal','manner')
-                     AND (?1 OR state='') AND (?2=0 OR project=?2) ORDER BY id DESC LIMIT 3000",
+                     AND (?1 OR state='' OR state IN ('paused','waiting')) AND (?2=0 OR project=?2) ORDER BY id DESC LIMIT 3000",
                 )?;
                 let rows = q
                     .query_map(params![all, v["project"].as_i64().unwrap_or(0)], |r| {
@@ -392,11 +393,16 @@ impl State {
                 let id = v["id"].as_i64().unwrap_or(0);
                 match text(v, "how") {
                     // Heard again: a little surer each time, never quite sure.
-                    "again" => db.execute("UPDATE journal SET heard=heard+1,last=?2,sure=max(sure,min(.97,1-(1-sure)*.55)),until=CASE WHEN until>0 THEN max(until,?3) ELSE 0 END WHERE id=?1", params![id, now(), v["until"].as_i64().unwrap_or(0)])?,
+                    "again" => db.execute("UPDATE journal SET heard=heard+1,last=?2,state=CASE WHEN state IN ('paused','waiting') THEN '' ELSE state END,sure=max(sure,min(.97,1-(1-sure)*.55)),until=CASE WHEN until>0 THEN max(until,?3) ELSE 0 END WHERE id=?1", params![id, now(), v["until"].as_i64().unwrap_or(0)])?,
                     "right" => db.execute("UPDATE journal SET sure=1,source='told',until=0,state='',last=?2 WHERE id=?1", params![id, now()])?,
                     "doubt" => db.execute("UPDATE journal SET sure=max(.05,sure*.6),state='doubt',next=?2 WHERE id=?1", params![id, v["next"].as_i64().unwrap_or(0)])?,
                     "replaced" => db.execute("UPDATE journal SET state='old',next=?2,last=?3 WHERE id=?1", params![id, v["next"].as_i64().unwrap_or(0), now()])?,
-                    "done" => db.execute("UPDATE journal SET state='done',last=?2 WHERE id=?1", params![id, now()])?,
+                    // What becomes of a task. Resting is not the same as given up: only the owner gives something up.
+                    how @ ("done" | "paused" | "waiting" | "dropped" | "archived") => db.execute(
+                        "UPDATE journal SET state=?2,last=CASE WHEN ?4 THEN last ELSE ?3 END,proof=CASE WHEN ?5='' THEN proof ELSE ?5 END WHERE id=?1 AND (kind='open' OR ?2='archived')",
+                        params![id, how, now(), yes(v, "quietly"), text(v, "proof")],
+                    )?,
+                    "weaker" => db.execute("UPDATE journal SET sure=?2 WHERE id=?1", params![id, v["sure"].as_f64().unwrap_or(0.5).clamp(0.05, 1.)])?,
                     "over" => db.execute("UPDATE journal SET state='over',last=?2 WHERE id=?1", params![id, now()])?,
                     "back" => db.execute("UPDATE journal SET state='',next=0,until=0,last=?2 WHERE id=?1", params![id, now()])?,
                     "project" => db.execute("UPDATE journal SET project=?2 WHERE id=?1", params![id, v["project"].as_i64().unwrap_or(0)])?,
@@ -520,6 +526,7 @@ impl State {
                 )?;
             }
             "wipe" => {
+                unsafe_copy(db);
                 db.execute_batch(match text(v, "what") {
                     "activity" => "DELETE FROM focus;DELETE FROM spans;DELETE FROM journal WHERE kind IN ('session','seen','day');",
                     "projects" => "DELETE FROM projects;DELETE FROM spans;UPDATE journal SET project=0;",
@@ -533,7 +540,15 @@ impl State {
                 self.until = 0;
                 self.recent.clear();
             }
+            // A whole second copy, made anew once a day, for the case that the first one is damaged one day.
+            "safe" => {
+                let copy = safe(db);
+                let _ = std::fs::remove_file(&copy);
+                db.execute("VACUUM INTO ?", [copy.to_string_lossy()])?;
+                return Ok(json!({"size":std::fs::metadata(&copy)?.len()}));
+            }
             "forget" => {
+                unsafe_copy(db);
                 db.execute(
                     "DELETE FROM journal WHERE id=?",
                     [v["id"].as_i64().unwrap_or(0)],
@@ -760,12 +775,39 @@ impl State {
         Ok(json!({}))
     }
 }
+fn safe(db: &Connection) -> std::path::PathBuf {
+    std::path::Path::new(db.path().unwrap_or_default()).with_extension("safe")
+}
+/// What is forgotten must not live on in the copy.
+fn unsafe_copy(db: &Connection) {
+    let _ = std::fs::remove_file(safe(db));
+    let _ = std::fs::remove_file(safe(db).with_extension("before-4.4"));
+}
+fn whole(db: &Connection) -> bool {
+    db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)).is_ok_and(|a| a == "ok")
+}
+/// Opens the memory. A damaged file is set aside, never deleted, and the copy takes its place.
+fn open(file: &std::path::Path) -> Result<Connection> {
+    let db = Connection::open(file)?;
+    if whole(&db) {
+        return Ok(db);
+    }
+    drop(db);
+    let aside = file.with_extension(format!("damaged-{}", now()));
+    std::fs::rename(file, &aside)?;
+    for tail in ["-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(format!("{}{tail}", file.display()));
+    }
+    let copy = file.with_extension("safe");
+    if copy.exists() {
+        std::fs::copy(&copy, file)?;
+    }
+    eprintln!("The memory was damaged and is now {}. It went on from {}.", aside.display(), if copy.exists() { "the copy" } else { "nothing" });
+    Ok(Connection::open(file)?)
+}
 fn main() -> Result<()> {
-    let db = Connection::open(
-        std::env::args_os()
-            .nth(1)
-            .ok_or_else(|| anyhow::anyhow!("Missing database"))?,
-    )?;
+    let file = std::path::PathBuf::from(std::env::args_os().nth(1).ok_or_else(|| anyhow::anyhow!("Missing database"))?);
+    let db = open(&file)?;
     db.execute_batch("PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS focus(day TEXT,app TEXT,seconds INTEGER,PRIMARY KEY(day,app));
       CREATE TABLE IF NOT EXISTS tastes(context TEXT PRIMARY KEY,topic TEXT,at INTEGER);
@@ -782,11 +824,19 @@ fn main() -> Result<()> {
       CREATE TABLE IF NOT EXISTS spans(id INTEGER PRIMARY KEY AUTOINCREMENT,since INTEGER,till INTEGER,project INTEGER,app TEXT);
       CREATE INDEX IF NOT EXISTS spans_time ON spans(since);")?;
     // Entries of earlier versions stay. What was told stays certain, what he picked up himself is a little less so.
-    let fresh = db.prepare("SELECT source FROM journal LIMIT 1").is_err();
-    if fresh {
-        db.execute_batch(
-            "BEGIN;
-            ALTER TABLE journal ADD COLUMN source TEXT NOT NULL DEFAULT '';
+    if db.prepare("SELECT source FROM journal LIMIT 1").is_err() {
+        let count = |db: &Connection| db.query_row("SELECT count(*),ifnull(sum(length(body)),0) FROM journal", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)));
+        let before = count(&db)?;
+        if before.0 > 0 {
+            // The file as it was stays beside it, whatever happens now.
+            let old = file.with_extension("before-4.4");
+            if !old.exists() {
+                db.execute("VACUUM INTO ?", [old.to_string_lossy()])?;
+            }
+        }
+        let tx = db.unchecked_transaction()?;
+        tx.execute_batch(
+            "ALTER TABLE journal ADD COLUMN source TEXT NOT NULL DEFAULT '';
             ALTER TABLE journal ADD COLUMN sure REAL NOT NULL DEFAULT 1;
             ALTER TABLE journal ADD COLUMN until INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE journal ADD COLUMN project INTEGER NOT NULL DEFAULT 0;
@@ -797,10 +847,15 @@ fn main() -> Result<()> {
             ALTER TABLE journal ADD COLUMN next INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE journal ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
             UPDATE journal SET source='told' WHERE kind='note';
-            UPDATE journal SET source='talk',sure=.8 WHERE kind='learned';
-            COMMIT;",
+            UPDATE journal SET source='talk',sure=.8 WHERE kind='learned';",
         )?;
+        if count(&tx)? != before {
+            bail!("The memory could not be taken over and was left as it is")
+        }
+        tx.commit()?;
     }
+    // 4.4 and 4.5 hid tasks that nobody had spoken of for 45 days. They only rested.
+    db.execute("UPDATE journal SET state='paused' WHERE kind='open' AND state='over'", [])?;
     let mut state = State::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {

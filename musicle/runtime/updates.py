@@ -17,13 +17,20 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.5.0"
+VERSION = "4.5.1"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.5.1", title="A memory you can rely on", items=[
+        "What he learns shows on the Memory page at once",
+        "The project you are on now and the ones you were on lately are kept apart. Ten minutes of something else, and it is no longer the current one",
+        "Two projects with the same parts are never mixed up. When it is unclear which one you mean, he asks",
+        "Tasks are active, paused, waiting, completed, abandoned or archived. Nothing is hidden because you did not speak of it, and only you give something up",
+        "He looks at twelve sides of how you talk, with your own words as proof. It grows over weeks, and what you tell him stands above it",
+        "A daily copy of the memory, which takes over if the file is ever damaged"]),
     dict(version="4.5.0", title="He sits beside you", items=[
         "Your own names for him, such as Hey Alfred. He tries each one out with eight voices before it counts",
         "Ask how something is done in any program: he marks the place with a frame and an arrow, waits until you did it and shows the next step",
