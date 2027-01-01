@@ -120,7 +120,7 @@ def apply(brain, agenda, today=None):
     interests = "; ".join(filter(None, [several([*map(str.lower, a.get("likes") or []), *re.split(r"[,;\n]+", words(a.get("likes_more")))]), words(a.get("games"))]))
     brain("profile", name=words(a.get("name"), 50) or now["name"], interests=interests or now["interests"] or "", apps=now["apps"])
     for f in reversed(facts):       # the newest note stands first, so the most basic ones are written last
-        brain("save", kind="note", body=f["text"])
+        brain("save", kind="note", body=f["text"], source="told")
     made = []
     for f in facts:
         e = f["event"]

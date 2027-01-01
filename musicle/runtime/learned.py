@@ -53,14 +53,6 @@ belongs: for every program, whether a person would use it for today's thing. Wha
 one kind of work does not belong to another kind: a mixing desk not to a letter. When you are not sure it belongs.
 cases: for every special case, whether today's thing is of that kind.
 besides: what else is to be done today, fitting it, empty when nothing is."""
-
-SETTLE = """An assistant noticed fact about the person he works for and wants to write it into his memory, where it stays for months. known is what stands there, by number.
-lasting: whether it will still be true and useful in a month. A wish, order, plan or mood of the moment is not, neither is anything about today, tomorrow or this evening,
-neither is that they want to do something now that people do
-again and again, such as playing, coding, eating or sleeping. What they are building, what is theirs, whom they know, what they like, hate or aim for is lasting.
-relation: known when an entry already says it, also in other words or as part of a longer one. replaces when an entry is about the same matter and fact is the newer truth or
-says it better. new for everything else. number: that entry, 0 for new."""
-
 def load():
     try:
         return json.loads(FILE.read_text(encoding="utf8"))
@@ -286,40 +278,3 @@ def to_you(text):
     for one, two in ((r"\bthey\b", "you"), (r"\btheir\b", "your"), (r"\bthem\b", "you")):
         text = re.sub(one, two, text)
     return text
-
-
-# --- facts
-
-def settle(fact, records, asked=False):
-    """(write it, id of the entry it replaces). asked: they told him to remember it, so it always counts as lasting."""
-    known = {str(n): r["body"] for n, r in enumerate(records[:60], 1)}
-    if not known and asked:
-        return True, None
-    got = json.loads(conversation.turn(SETTLE, dict(known=known, today=f"{datetime.now():%A %d %B %Y}", fact=fact), obj(
-        lasting=dict(type="boolean"), relation=dict(type="string", enum=["known", "replaces", "new"]), number=dict(type="integer", minimum=0, maximum=len(known))),
-        max_tokens=40, temperature=0, passive=not asked, slot=1 if asked else 3))
-    if got["relation"] == "known" or not (asked or got["lasting"]):
-        return False, None
-    if got["relation"] == "new" or not got["number"]:
-        return True, None
-    old = records[got["number"] - 1]
-    alike = lambda text: set(re.findall(r"[^\W\d]{4,}", text.lower())) - {"they", "their", "them", "want"}
-    figures = lambda text: set(re.findall(r"\d+", text))
-    if alike(fact) and figures(fact) <= figures(old["body"]) and len(alike(fact) & alike(old["body"])) / len(alike(fact)) > .74:      # the same words again are no news
-        return False, None
-    return True, old["id"]
-
-
-def tidy(records, most=12):
-    """Ids of what he picked up himself and should not have kept. Every entry has to stand the same question it would be asked today."""
-    kept, gone = [r for r in records if r["kind"] == "note"], []
-    for r in [r for r in reversed(records) if r["kind"] == "learned"][:most]:
-        write, old = settle(r["body"], kept)
-        if not write:
-            gone.append(r["id"])
-            continue
-        if old is not None and any(k["id"] == old and k["kind"] == "learned" for k in kept):
-            gone.append(old)
-            kept = [k for k in kept if k["id"] != old]
-        kept.append(r)
-    return gone

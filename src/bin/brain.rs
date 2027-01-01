@@ -9,7 +9,8 @@ use std::{
 };
 
 #[cfg(windows)]
-fn foreground(projects: bool) -> Option<String> {
+/// The program in front, and the title of its window if that is allowed. The title is only compared with names of files and never stored.
+fn foreground(titles: bool) -> Option<(String, String)> {
     #[repr(C)]
     struct Input {
         size: u32,
@@ -29,7 +30,7 @@ fn foreground(projects: bool) -> Option<String> {
         fn QueryFullProcessImageNameW(h: isize, flags: u32, p: *mut u16, n: *mut u32) -> i32;
         fn CloseHandle(h: isize) -> i32;
     }
-    // Only query the active process. Never inspect Discord messages, browser titles or input contents.
+    // Only the active window. Never its contents and never what is typed.
     unsafe {
         let mut i = Input {
             size: std::mem::size_of::<Input>() as u32,
@@ -65,29 +66,17 @@ fn foreground(projects: bool) -> Option<String> {
         ) {
             return None;
         }
-        if projects && matches!(app.as_str(), "code" | "cursor" | "codium") {
-            let n = GetWindowTextW(w, buf.as_mut_ptr(), buf.len() as i32);
-            if n > 0 {
-                let title = String::from_utf16_lossy(&buf[..n as usize]);
-                let parts: Vec<_> = title.split(" - ").collect();
-                if let [_, folder, _] = parts.as_slice() {
-                    if folder.len() <= 80
-                        && folder
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || " _-.".contains(c))
-                    {
-                        return Some(format!("{app} · {folder}"));
-                    }
-                }
-            }
-        }
-        Some(app)
+        let n = if titles { GetWindowTextW(w, buf.as_mut_ptr(), buf.len() as i32).max(0) } else { 0 };
+        Some((app, String::from_utf16_lossy(&buf[..n as usize])))
     }
 }
 #[cfg(not(windows))]
-fn foreground(_: bool) -> Option<String> {
+fn foreground(_: bool) -> Option<(String, String)> {
     None
 }
+
+/// What can be known about somebody: something they said, something picked up, a taste, a decision, something unfinished, an aim, how he shall be.
+const KINDS: [&str; 7] = ["note", "learned", "like", "decision", "open", "goal", "manner"];
 
 #[derive(Default)]
 struct State {
@@ -219,7 +208,7 @@ impl State {
             }
             "clear" => {
                 db.execute_batch(
-                    "BEGIN;DELETE FROM listens;DELETE FROM focus;DELETE FROM approved;DELETE FROM tastes;DELETE FROM journal;DELETE FROM profile;DELETE FROM app_activity;DELETE FROM apps;COMMIT;",
+                    "BEGIN;DELETE FROM listens;DELETE FROM focus;DELETE FROM approved;DELETE FROM tastes;DELETE FROM journal;DELETE FROM profile;DELETE FROM app_activity;DELETE FROM apps;DELETE FROM projects;DELETE FROM spans;COMMIT;",
                 )?;
                 *self = Self::default();
             }
@@ -283,11 +272,8 @@ impl State {
                         self.work = 0
                     }
                 }
-                self.app = if yes(v, "tracking") {
-                    active.unwrap_or_default()
-                } else {
-                    String::new()
-                };
+                let (app, title) = active.unwrap_or_default();
+                self.app = if yes(v, "tracking") { app } else { String::new() };
                 if !self.app.is_empty() {
                     let exe = self.app.split(" · ").next().unwrap_or_default();
                     self.recent = db
@@ -308,7 +294,7 @@ impl State {
                 if remind {
                     self.work = 0
                 }
-                return Ok(json!({"remind":remind,"context":self.context()}));
+                return Ok(json!({"remind":remind,"context":self.context(),"app":self.app,"title":title,"away":self.away}));
             }
             "summary" => return Ok(json!({"today":summary(db,0)?,"yesterday":summary(db,1)?})),
             "family" => {
@@ -357,7 +343,7 @@ impl State {
             "save" => {
                 let kind = text(v, "kind");
                 let body = text(v, "body");
-                if !matches!(kind, "name" | "chat" | "note" | "alarm" | "learned" | "seen")
+                if !(KINDS.contains(&kind) || matches!(kind, "name" | "chat" | "alarm" | "seen" | "day"))
                     || body.is_empty()
                     || body.len() > 8192
                 {
@@ -371,10 +357,124 @@ impl State {
                 } else {
                     now()
                 };
+                let at = v["at"].as_i64().filter(|_| kind == "day").unwrap_or(due);
+                if kind == "day" {
+                    db.execute("DELETE FROM journal WHERE kind='day' AND date(at,'unixepoch','localtime')=date(?,'unixepoch','localtime')", [at])?;
+                }
                 db.execute(
-                    "INSERT INTO journal(kind,body,at) VALUES(?,?,?)",
-                    params![kind, body, due],
+                    "INSERT INTO journal(kind,body,at,source,sure,until,project,proof,chat,last) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    params![
+                        kind, body, at, text(v, "source"), v["sure"].as_f64().unwrap_or(1.).clamp(0.05, 1.), v["until"].as_i64().unwrap_or(0),
+                        v["project"].as_i64().unwrap_or(0), text(v, "proof"), text(v, "chat"), now()
+                    ],
                 )?;
+                return Ok(json!({"id":db.last_insert_rowid()}));
+            }
+            // --- what he knows, with where it comes from and how sure it is
+            "memories" => {
+                // Time decides too: what was only meant for a while is over when the while is over.
+                db.execute("UPDATE journal SET state='over' WHERE state='' AND until>0 AND until<?", [now()])?;
+                let all = yes(v, "all");
+                let mut q = db.prepare(
+                    "SELECT id,kind,body,at,source,sure,until,project,proof,chat,heard,state,next,last FROM journal WHERE kind IN ('note','learned','like','decision','open','goal','manner')
+                     AND (?1 OR state='') AND (?2=0 OR project=?2) ORDER BY id DESC LIMIT 3000",
+                )?;
+                let rows = q
+                    .query_map(params![all, v["project"].as_i64().unwrap_or(0)], |r| {
+                        Ok(json!({"id":r.get::<_, i64>(0)?,"kind":r.get::<_, String>(1)?,"body":r.get::<_, String>(2)?,"at":r.get::<_, i64>(3)?,"source":r.get::<_, String>(4)?,
+                            "sure":r.get::<_, f64>(5)?,"until":r.get::<_, i64>(6)?,"project":r.get::<_, i64>(7)?,"proof":r.get::<_, String>(8)?,"chat":r.get::<_, String>(9)?,
+                            "heard":r.get::<_, i64>(10)?,"state":r.get::<_, String>(11)?,"next":r.get::<_, i64>(12)?,"last":r.get::<_, i64>(13)?}))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                return Ok(json!({"memories":rows}));
+            }
+            "mend" => {
+                let id = v["id"].as_i64().unwrap_or(0);
+                match text(v, "how") {
+                    // Heard again: a little surer each time, never quite sure.
+                    "again" => db.execute("UPDATE journal SET heard=heard+1,last=?2,sure=max(sure,min(.97,1-(1-sure)*.55)),until=CASE WHEN until>0 THEN max(until,?3) ELSE 0 END WHERE id=?1", params![id, now(), v["until"].as_i64().unwrap_or(0)])?,
+                    "right" => db.execute("UPDATE journal SET sure=1,source='told',until=0,state='',last=?2 WHERE id=?1", params![id, now()])?,
+                    "doubt" => db.execute("UPDATE journal SET sure=max(.05,sure*.6),state='doubt',next=?2 WHERE id=?1", params![id, v["next"].as_i64().unwrap_or(0)])?,
+                    "replaced" => db.execute("UPDATE journal SET state='old',next=?2,last=?3 WHERE id=?1", params![id, v["next"].as_i64().unwrap_or(0), now()])?,
+                    "done" => db.execute("UPDATE journal SET state='done',last=?2 WHERE id=?1", params![id, now()])?,
+                    "over" => db.execute("UPDATE journal SET state='over',last=?2 WHERE id=?1", params![id, now()])?,
+                    "back" => db.execute("UPDATE journal SET state='',next=0,until=0,last=?2 WHERE id=?1", params![id, now()])?,
+                    "project" => db.execute("UPDATE journal SET project=?2 WHERE id=?1", params![id, v["project"].as_i64().unwrap_or(0)])?,
+                    "kind" if KINDS.contains(&text(v, "kind")) => db.execute("UPDATE journal SET kind=?2 WHERE id=?1", params![id, text(v, "kind")])?,
+                    _ => bail!("Unknown change"),
+                };
+            }
+            "days" => {
+                let mut q = db.prepare("SELECT id,body,date(at,'unixepoch','localtime'),at FROM journal WHERE kind='day' ORDER BY at DESC LIMIT ?")?;
+                let rows = q
+                    .query_map([v["most"].as_i64().unwrap_or(30)], |r| Ok(json!({"id":r.get::<_, i64>(0)?,"body":r.get::<_, String>(1)?,"day":r.get::<_, String>(2)?,"at":r.get::<_, i64>(3)?})))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                return Ok(json!({"days":rows}));
+            }
+            // --- projects: found on the disk or named in talk
+            "project" => {
+                let id = v["id"].as_i64().unwrap_or(0);
+                if text(v, "how") == "forget" {
+                    db.execute("DELETE FROM projects WHERE id=?", [id])?;
+                    db.execute("UPDATE journal SET project=0 WHERE project=?", [id])?;
+                    db.execute("UPDATE spans SET project=0 WHERE project=?", [id])?;
+                    return Ok(json!({}));
+                }
+                if id > 0 {
+                    for field in ["name", "folder", "about", "state", "source"] {
+                        if let Some(value) = v[field].as_str() {
+                            db.execute(&format!("UPDATE projects SET {field}=? WHERE id=?"), params![value.trim(), id])?;
+                        }
+                    }
+                    if let Some(last) = v["last"].as_i64() {
+                        db.execute("UPDATE projects SET last=max(last,?) WHERE id=?", [last, id])?;
+                    }
+                    return Ok(json!({"id":id}));
+                }
+                if text(v, "name").is_empty() {
+                    bail!("A project needs a name")
+                }
+                db.execute(
+                    "INSERT INTO projects(name,folder,about,state,source,first,last) VALUES(?,?,?,?,?,?,?)",
+                    params![text(v, "name"), text(v, "folder"), text(v, "about"), text(v, "state"), text(v, "source"), now(), v["last"].as_i64().unwrap_or_else(now)],
+                )?;
+                return Ok(json!({"id":db.last_insert_rowid()}));
+            }
+            "projects" => {
+                let mut q = db.prepare(
+                    "SELECT id,name,folder,about,state,source,first,last,(SELECT ifnull(sum(till-since),0) FROM spans WHERE project=p.id),
+                     (SELECT ifnull(sum(till-since),0) FROM spans WHERE project=p.id AND since>?1) FROM projects p ORDER BY last DESC",
+                )?;
+                let rows = q
+                    .query_map([now() - 7 * 86400], |r| {
+                        Ok(json!({"id":r.get::<_, i64>(0)?,"name":r.get::<_, String>(1)?,"folder":r.get::<_, String>(2)?,"about":r.get::<_, String>(3)?,"state":r.get::<_, String>(4)?,
+                            "source":r.get::<_, String>(5)?,"first":r.get::<_, i64>(6)?,"last":r.get::<_, i64>(7)?,"seconds":r.get::<_, i64>(8)?,"week":r.get::<_, i64>(9)?}))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                return Ok(json!({"projects":rows}));
+            }
+            // --- what was worked on and when. One line for as long as it stays the same
+            "span" => {
+                let (project, app, at) = (v["project"].as_i64().unwrap_or(0), text(v, "app"), v["at"].as_i64().unwrap_or_else(now));
+                let last: Option<(i64, i64, String, i64)> = db.query_row("SELECT id,project,app,till FROM spans ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).ok();
+                match last {
+                    Some((id, p, a, till)) if p == project && a == app && at - till <= 90 => db.execute("UPDATE spans SET till=? WHERE id=?", [at, id])?,
+                    _ => db.execute("INSERT INTO spans(since,till,project,app) VALUES(?,?,?,?)", params![last.filter(|l| at - l.3 <= 45).map_or(at - 15, |l| l.3), at, project, app])?,
+                };
+                db.execute("DELETE FROM spans WHERE till<?", [now() - 120 * 86400])?;
+                if project > 0 {
+                    db.execute("UPDATE projects SET last=max(last,?) WHERE id=?", [at, project])?;
+                }
+            }
+            "spans" => {
+                let mut q = db.prepare("SELECT since,till,project,app FROM spans WHERE till>=? AND since<? ORDER BY id")?;
+                let rows = q
+                    .query_map([v["since"].as_i64().unwrap_or(0), v["until"].as_i64().unwrap_or(i64::MAX)], |r| {
+                        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let rows: Vec<V> = rows.into_iter().map(|(a, b, p, app)| json!({"since":a,"till":b,"project":p,"app":label(db, &app)})).collect();
+                return Ok(json!({"spans":rows}));
             }
             "names" => {
                 if let Some(map) = v["names"].as_object() {
@@ -421,9 +521,10 @@ impl State {
             }
             "wipe" => {
                 db.execute_batch(match text(v, "what") {
-                    "activity" => "DELETE FROM focus;DELETE FROM journal WHERE kind IN ('session','seen');",
+                    "activity" => "DELETE FROM focus;DELETE FROM spans;DELETE FROM journal WHERE kind IN ('session','seen','day');",
+                    "projects" => "DELETE FROM projects;DELETE FROM spans;UPDATE journal SET project=0;",
                     "music" => "DELETE FROM listens;DELETE FROM tastes;",
-                    "notes" => "DELETE FROM journal WHERE kind IN ('note','learned','alarm','done');",
+                    "notes" => "DELETE FROM journal WHERE kind IN ('note','learned','alarm','done','like','decision','open','goal','manner');",
                     "chat" => "DELETE FROM journal WHERE kind='chat';",
                     "apps" => "DELETE FROM app_activity;",
                     _ => bail!("Unknown memory section"),
@@ -446,7 +547,7 @@ impl State {
                 }
             }
             "library" => {
-                let mut q=db.prepare("SELECT id,kind,body,datetime(at,'unixepoch','localtime') FROM journal WHERE kind!='chat' OR id IN (SELECT id FROM journal WHERE kind='chat' ORDER BY id DESC LIMIT 50) ORDER BY id DESC LIMIT 200")?;
+                let mut q=db.prepare("SELECT id,kind,body,datetime(at,'unixepoch','localtime') FROM journal WHERE (kind!='chat' AND kind NOT IN ('day','like','decision','open','goal','manner') AND state='') OR id IN (SELECT id FROM journal WHERE kind='chat' ORDER BY id DESC LIMIT 50) ORDER BY id DESC LIMIT 200")?;
                 let records=q.query_map([],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"kind":r.get::<_,String>(1)?,"body":r.get::<_,String>(2)?,"date":r.get::<_,String>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 let mut q = db.prepare(&format!(
                     "SELECT {ACTIVITY},artist||' — '||title,id,max(at) FROM listens WHERE kind!='dislike' GROUP BY id
@@ -500,7 +601,7 @@ impl State {
                     })
                     .unwrap_or_default();
                 let mut q = db.prepare(
-                    "SELECT body FROM journal WHERE kind IN ('note','learned') ORDER BY id DESC LIMIT 40",
+                    "SELECT body FROM journal WHERE kind IN ('note','learned','like','goal') AND state='' AND (until=0 OR until>strftime('%s','now')) ORDER BY sure DESC,id DESC LIMIT 40",
                 )?;
                 let notes = q
                     .query_map([], |r| r.get::<_, String>(0))?
@@ -676,7 +777,30 @@ fn main() -> Result<()> {
       CREATE TABLE IF NOT EXISTS listens(day TEXT,at INTEGER,context TEXT,id TEXT,artist TEXT,title TEXT,kind TEXT);
       CREATE INDEX IF NOT EXISTS by_context ON listens(context,id);
       CREATE INDEX IF NOT EXISTS by_date ON listens(day);
-      CREATE TABLE IF NOT EXISTS approved(id TEXT PRIMARY KEY);")?;
+      CREATE TABLE IF NOT EXISTS approved(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,folder TEXT,about TEXT,state TEXT,source TEXT,first INTEGER,last INTEGER);
+      CREATE TABLE IF NOT EXISTS spans(id INTEGER PRIMARY KEY AUTOINCREMENT,since INTEGER,till INTEGER,project INTEGER,app TEXT);
+      CREATE INDEX IF NOT EXISTS spans_time ON spans(since);")?;
+    // Entries of earlier versions stay. What was told stays certain, what he picked up himself is a little less so.
+    let fresh = db.prepare("SELECT source FROM journal LIMIT 1").is_err();
+    if fresh {
+        db.execute_batch(
+            "BEGIN;
+            ALTER TABLE journal ADD COLUMN source TEXT NOT NULL DEFAULT '';
+            ALTER TABLE journal ADD COLUMN sure REAL NOT NULL DEFAULT 1;
+            ALTER TABLE journal ADD COLUMN until INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE journal ADD COLUMN project INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE journal ADD COLUMN proof TEXT NOT NULL DEFAULT '';
+            ALTER TABLE journal ADD COLUMN chat TEXT NOT NULL DEFAULT '';
+            ALTER TABLE journal ADD COLUMN heard INTEGER NOT NULL DEFAULT 1;
+            ALTER TABLE journal ADD COLUMN state TEXT NOT NULL DEFAULT '';
+            ALTER TABLE journal ADD COLUMN next INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE journal ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
+            UPDATE journal SET source='told' WHERE kind='note';
+            UPDATE journal SET source='talk',sure=.8 WHERE kind='learned';
+            COMMIT;",
+        )?;
+    }
     let mut state = State::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {

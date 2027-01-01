@@ -63,11 +63,11 @@ Push-Location $PSScriptRoot
 $oldTarget = $env:CARGO_TARGET_DIR
 try {
     $env:CARGO_TARGET_DIR = Join-Path $cache 'target'     # never the copy that may be running
-    cargo build --release --locked --bin brain -j 1
+    cargo build --release --locked --bin brain --bin atlas -j 2
     if ($LASTEXITCODE) { throw 'Rust build failed' }
     $brain = Join-Path $env:CARGO_TARGET_DIR 'release\brain.exe'
     $iscc = Join-Path $compiler 'ISCC.exe'
-    $options = @('/Qp', "/DCache=$cache", "/DBrain=$brain", "/DPayload=$payload", "/DVersion=$version")
+    $options = @('/Qp', "/DCache=$cache", "/DBrain=$brain", "/DAtlas=$(Join-Path $env:CARGO_TARGET_DIR 'release\atlas.exe')", "/DPayload=$payload", "/DVersion=$version")
     if ($CheckLayout) {
         $check = Join-Path $cache ('check-' + [guid]::NewGuid().ToString('N'))
         $testDir = Join-Path $check 'Test install'
@@ -76,7 +76,7 @@ try {
         if ($LASTEXITCODE) { throw 'Installer layout build failed' }
         $trial = Start-Process -FilePath (Join-Path $check 'LayoutTest.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $check + '\test.log"') -WindowStyle Hidden -Wait -PassThru
         if ($trial.ExitCode) { throw "Test install failed. See $check\test.log" }
-        foreach ($file in 'musicle\runtime\desktop.py','musicle\runtime\launcher.py','musicle\runtime\ui\app.js','musicle\runtime\ui\launcher.js','musicle\runtime\ui\scene.js','musicle\runtime\models3d.json','musicle\runtime\a2ui.py','musicle\runtime\pictures.zip','musicle\runtime\shapes.zip','musicle\runtime\learned.py','musicle\runtime\finds.py','musicle\runtime\mouth.py','musicle\runtime\you.py','musicle\runtime\model_list.json','musicle\runtime\requirements.txt','musicle\fonts\Onest.woff2','JarvisRuntime\jarvis-runtime\Scripts\pythonw.exe','JarvisRuntime\uv.exe','musicle\radio.mjs','musicle\server\services\ytMusicMapper.ts','JarvisRuntime\target\release\brain.exe') {
+        foreach ($file in 'musicle\runtime\desktop.py','musicle\runtime\launcher.py','musicle\runtime\ui\app.js','musicle\runtime\ui\launcher.js','musicle\runtime\ui\scene.js','musicle\runtime\models3d.json','musicle\runtime\a2ui.py','musicle\runtime\pictures.zip','musicle\runtime\shapes.zip','musicle\runtime\learned.py','musicle\runtime\finds.py','musicle\runtime\mouth.py','musicle\runtime\mind.py','musicle\runtime\atlas.py','musicle\runtime\finder.py','JarvisRuntime\target\release\atlas.exe','musicle\runtime\you.py','musicle\runtime\model_list.json','musicle\runtime\requirements.txt','musicle\fonts\Onest.woff2','JarvisRuntime\jarvis-runtime\Scripts\pythonw.exe','JarvisRuntime\uv.exe','musicle\radio.mjs','musicle\server\services\ytMusicMapper.ts','JarvisRuntime\target\release\brain.exe') {
             if (-not (Test-Path -LiteralPath (Join-Path $testDir $file))) { throw "Package missing $file" }
         }
         # The installed launcher has to start with nothing but what the package brought along.

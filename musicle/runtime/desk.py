@@ -1,4 +1,5 @@
 """What the interface may ask of the running app. Each method is one thing a button or field does."""
+from datetime import datetime
 from pathlib import Path
 import base64
 import json
@@ -9,10 +10,12 @@ import time
 from PySide6.QtWidgets import QFileDialog
 import conversation
 import f5_voice
+import atlas
 import finds
 import learned
 import library as lib
 import memory
+import mind
 import models3d
 import permissions
 import russian
@@ -168,14 +171,100 @@ class Desk(Files, Meeting):
     def remember(self, kind, body, minutes=0):
         if kind not in ("name", "note", "alarm") or not body.strip():
             raise Problem("There is nothing to remember.")
-        self.a.brain.call("save", kind=kind, body=body.strip()[:50 if kind == "name" else 600], minutes=max(0, min(525600, int(minutes))))
+        self.a.brain.call("save", kind=kind, body=body.strip()[:50 if kind == "name" else 600], minutes=max(0, min(525600, int(minutes))), source="told")
         self.refreshed()
 
     @method
     def rewrite(self, id, body):
-        self.a.brain.call("save", kind="note", body=body.strip()[:600], minutes=0)
-        self.a.brain.call("forget", id=id)
+        """Their own words instead of his. Kind and project stay, and what stood there is kept as what was before."""
+        old = next((r for r in self.a.mind.memories(all=True) if r["id"] == id), {})
+        new = self.a.brain.call("save", kind=old.get("kind", "note"), body=body.strip()[:600], source="told", project=old.get("project", 0))["id"]
+        self.a.brain.call("mend", id=id, how="replaced", next=new)
         self.refreshed()
+
+    @method
+    def mind(self, all=False):
+        """Everything the memory page shows."""
+        m, prefs = self.a.mind, self.a.prefs
+        return dict(memories=m.memories(all=all), projects=m.projects(), days=self.a.brain.call("days", most=60)["days"], now=m.now, folders=self.a.atlas.folders(), index=self.a.atlas.ask("state"),
+                    follows=self.a.enabled("tracking") and self.a.enabled("projects"), usual=atlas.usual())
+
+    @method
+    def mend(self, id, how, project=0, kind="", next=0):
+        if how == "forget":
+            self.a.brain.call("forget", id=id)
+        else:
+            self.a.brain.call("mend", id=id, how=how, project=project, kind=kind, next=next)
+        self.refreshed()
+
+    @method
+    def project(self, id=0, how="", name="", about="", folder=None, state=None):
+        more = {k: v for k, v in dict(folder=folder, state=state).items() if v is not None}
+        if name.strip():
+            more["name"] = name.strip()[:60]
+        if not id and not name.strip():
+            raise Problem("A project needs a name.")
+        self.a.brain.call("project", id=id, how=how, about=about.strip()[:300], source="told", **more)
+        self.refreshed()
+
+    @method
+    def project_open(self, id):
+        """What he knows about one project, and the files of its last days."""
+        m = self.a.mind
+        p = next((p for p in m.projects() if p["id"] == id), None)
+        if not p:
+            raise Problem("This project is no longer there.")
+        files = [f for f in self.a.atlas.ask("touched", since=int(p["last"] - 21 * 86400))["files"] if p["folder"] and mind.inside(f["folder"], p["folder"])][:12]
+        return dict(p, memories=m.memories(all=True, project=id), files=files)
+
+    @method
+    def today(self):
+        """The diary of today, written now."""
+        text = self.a.mind.summarise(datetime.now().date())
+        if not text:
+            raise Problem("There is not enough to write about yet.", "Work a little, or talk with me.")
+        return text
+
+    # --- files
+
+    @method
+    def folders(self, paths=None):
+        if paths is not None:
+            self.a.atlas.allow(paths)
+        return dict(folders=self.a.atlas.folders(), index=self.a.atlas.ask("state"))
+
+    @method(window=True)
+    def folder_pick(self):
+        """One more folder he may look into, chosen by the owner."""
+        return QFileDialog.getExistingDirectory(self.w, "A folder Jarvis may look into", "").replace("/", "\\")
+
+    @method
+    def look(self, about=(), kinds=(), time="any", folder="", like=""):
+        import finder
+        return finder.look(list(about), list(kinds), time, folder, str(like or ""))
+
+    @method
+    def find(self, request):
+        import finder
+        return finder.find(request)
+
+    @method
+    def search(self, text, sources=("memory", "talk", "day", "project", "file")):
+        """One search over everything he knows."""
+        return self.a.atlas.search([text], list(sources), most=30)
+
+    @method
+    def filemap(self, hits=(), inside="", wide=2., closed=False):
+        return self.a.atlas.ask("map", hits=[int(h) for h in hits], inside=inside, wide=wide, closed=bool(closed))
+
+    @method
+    def file_open(self, id, show=False):
+        path = self.a.atlas.file(id)
+        return atlas.show(path) if show else atlas.open_file(path)
+
+    @method
+    def thumb(self, id):
+        return atlas.thumb(self.a.atlas.file(id))
 
     @method
     def habits(self):
@@ -200,7 +289,7 @@ class Desk(Files, Meeting):
         a = self.a
         if what == "all":
             a.forget_all()
-        elif what in ("activity", "music", "notes", "chat"):
+        elif what in ("activity", "music", "notes", "chat", "projects"):
             a.brain.call("wipe", what=what)
             if what == "music":
                 lib.clear_learning(a.listener)
@@ -288,7 +377,7 @@ class Desk(Files, Meeting):
         a = self.a
         vault, profile = a.brain.call("library"), a.brain.call("context", learn=False)
         chats = [a.chats.open(c["id"]) for c in a.chats.list(limit=10000)]
-        data = dict(profile=profile, habits=learned.load(), memory=vault, conversations=chats, calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
+        data = dict(profile=profile, habits=learned.load(), memory=vault, knowledge=a.mind.memories(all=True), projects=a.mind.projects(), days=a.brain.call("days", most=400)["days"], conversations=chats, calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
         return self.save("Jarvis export.json", json.dumps(data, indent=1, ensure_ascii=False, default=str))
 
     # --- files for conversations

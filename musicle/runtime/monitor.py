@@ -14,7 +14,7 @@ from rpc import method
 from speeds import speeds
 
 PORTS = dict(language=18781, pointing=18782, hearing=18783, speech=int(os.getenv("DJK_PORT", "8778")))
-OURS = {"llama-server.exe", "brain.exe", "node.exe", "python.exe", "pythonw.exe", "qtwebengineprocess.exe"}
+OURS = {"llama-server.exe", "brain.exe", "atlas.exe", "node.exe", "python.exe", "pythonw.exe", "qtwebengineprocess.exe"}
 
 
 class Monitor:
@@ -81,7 +81,7 @@ class Monitor:
         if name in ("python.exe", "pythonw.exe"):
             line = " ".join(p.cmdline())
             return "Speech and music" if "api.py" in line else "Launcher" if "launcher.py" in line else "Jarvis"
-        return {"brain.exe": "Memory", "node.exe": "Music search", "qtwebengineprocess.exe": "Interface"}[name]
+        return {"brain.exe": "Memory", "atlas.exe": "File search", "node.exe": "Music search", "qtwebengineprocess.exe": "Interface"}[name]
 
     def answers(self, port, path, headers=None):
         began = time.perf_counter()

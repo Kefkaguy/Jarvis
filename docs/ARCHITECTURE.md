@@ -80,9 +80,23 @@ The model reads mails without any tool in hand: it answers or writes a draft. Re
 
 For everything else (`tool`) the model writes A2UI Express, the short form of Google's A2UI 1.0. `a2ui.py` is the catalogue, the grammar the engine is held to, the reader and the checks. It makes an A2UI `createSurface` message that `ui/src/a2ui.tsx` draws. A2UI's basic catalogue has no sums and expects a server behind every press, so Jarvis has his own (`jarvis:tools/1`) with sums, values that change at once, and finished parts (quiz, flash cards, lists, timer, 3D model). A mistake is told to the model once, then it tries again. Nothing in a tool can run code, load a picture or open an address. What was ticked is kept with the message (`Chats.keep_tool`).
 
-## Memory
+## Memory of the models
 
 `memory.py` sets after how many seconds a model rests. llama-server frees the graphics card and keeps only the process, and reads the file again when it is asked. The four conversations share one context of 24,576 tokens, prompt caches are limited to 512 MB, and the listening models leave when nobody spoke for a while. Opening the orb or saying the wake word wakes them ahead.
+
+## What he knows about the owner
+
+Three parts. `brain.exe` (Rust, SQLite) keeps entries, projects, days and working times. `atlas.exe` (Rust, about 20 MB) finds everything by name, by words and by meaning: files, entries, conversations, projects, days. `mind.py` thinks.
+
+- **An entry** has a kind (fact, taste, decision, unfinished, aim, manner), a source (told, talk, seen), how sure he is, until when it holds, the project it belongs to and the words it came from. States: in force, replaced, done, over, in doubt. Nothing is overwritten unseen.
+- **Learning** (`Mind.reflect`), 25 seconds after the last word: every message gets a mark, the marked ones are written down in one sentence each, then compared with the nearest entries of the same kind (same, newer, finishes, unrelated). Checked in code: a number nobody said, a word that only stands in the examples of the question, a project name nobody used. What was only seen never replaces what was said.
+- **Projects** (`crawl::projects`, `Mind.discover`): folders in which files change, below the shelves that only hold other folders. The model names them and may say that it is no project. `Mind.observe` tells which one is in front: a file name in the window's title, else files that just changed, else what the same program was on. A change counts after 90 seconds. Titles are compared and dropped.
+- **Recall** (`Mind.recall`): for each message the entries that matter, the project it speaks of or that is in front, decisions, unfinished things, earlier talks and days. It stands beside the message and not in the system prompt, so the prepared prompt stays valid.
+- **In the background** (`think_back`), only while nobody waits and never waking a resting model more than every two hours: new projects, the diary of the last days, and after every 25 messages how the owner writes.
+
+## Finding files
+
+`atlas` looks only into folders the owner allowed. First names and dates (30,000 files in 4 seconds), then the inside of documents, in a thread of the lowest priority, afterwards Windows reports changes. Files that only lie in the cloud are not fetched, files that look like keys or passwords are known by name only. Meaning comes from a table of half a million word pieces (`words.rs`), shrunk to one byte a number and mapped from the disk, so there is nothing to load. `finder.py` turns a sentence into a kind, a subject and a time. `shape.rs` makes the folders into 12,000 points in the form `morph.tsx` takes.
 
 ## Watching him work
 

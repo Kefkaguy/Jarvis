@@ -3,6 +3,8 @@ from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 import io
+import base64
+import subprocess
 import json
 import os
 import re
@@ -40,6 +42,9 @@ import taste
 import updates
 
 
+from assets import PROGRAM
+
+
 class Answer:
     status_code = 200
 
@@ -71,7 +76,7 @@ class Conversations(unittest.TestCase):
                                     (conversation, "session", nullcontext), (conversation, "boot", dict)):
             self.enterContext(patch.object(target, name, value))
         self.events, self.deeds, self.finished = [], [], threading.Event()
-        self.chats = chats.Chats(self.heard, lambda text, chat: self.deeds.append(text), lambda: dict(name="Ero", notes=["likes tea"]))
+        self.chats = chats.Chats(self.heard, lambda text, chat: self.deeds.append(text), lambda about="", chat="": dict(name="Ero", notes=["likes tea"]))
         self.addCleanup(self.chats.close)
 
     def heard(self, kind, data):
@@ -809,17 +814,6 @@ class Learned(unittest.TestCase):
         self.assertIn("teach", kinds(assistant.schema({}, True)))
         self.assertEqual(kinds(assistant.schema({"h1": "x"}, False))[0], "routine")
 
-    def test_facts_are_kept_once(self):
-        L = self.learned
-        rows = [dict(id=7, kind="note", body="They get up around 10:00."), dict(id=8, kind="learned", body="They go to school.")]
-        for answer, fact, want in ((dict(lasting=False, relation="new", number=0), "They want tea now.", (False, None)), (dict(lasting=True, relation="known", number=2), "They attend school.", (False, None)),
-                                   (dict(lasting=True, relation="replaces", number=1), "They get up around 8:00.", (True, 7)), (dict(lasting=True, relation="replaces", number=2), "They go to school.", (False, None)),
-                                   (dict(lasting=True, relation="new", number=2), "They have a cat called Luna.", (True, None))):
-            self.answers = [answer]
-            self.assertEqual(L.settle(fact, rows), want, fact)
-        self.answers = [dict(lasting=False, relation="new", number=0)]
-        self.assertEqual(L.tidy(rows), [8])
-
 
 class OneDayIsDifferent(unittest.TestCase):
     """What repeats stays, when only one day of it changes."""
@@ -922,6 +916,104 @@ class Mouth(unittest.TestCase):
         mouth.send(pipe, threading.Lock(), dict(op="say", text="Да, сэр"), b"\0\1sound")
         pipe.seek(0)
         self.assertEqual(mouth.receive(pipe), (dict(op="say", text="Да, сэр"), b"\0\1sound"))
+
+@unittest.skipUnless((BUILT := next((p for p in (Path(os.environ.get("LOCALAPPDATA", "")) / "DJKefka-build/target/release", PROGRAM / "target/release") if (p / "atlas.exe").exists()), None)), "Build the Rust parts first")
+class Mind(unittest.TestCase):
+    """Memory and the index are the real Rust programs, the model is played by fixed answers."""
+
+    def setUp(self):
+        import atlas
+        import mind
+        self.folder = Path(tempfile.mkdtemp())
+        self.brain = subprocess.Popen([BUILT / "brain.exe", self.folder / "b.sqlite"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf8", creationflags=subprocess.CREATE_NO_WINDOW)
+        self.atlas = atlas.Atlas(self.folder / "a.sqlite", self.folder / "none.bin", BUILT / "atlas.exe")
+        self.mind, self.module, self.answers = mind.Mind(self.call, self.atlas), mind, []
+        p = patch.object(mind.conversation, "turn", lambda *a, **k: json.dumps(self.answers.pop(0)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.atlas.close()
+        self.atlas.proc and self.atlas.proc.wait(5)
+        self.brain.stdin.close()
+        self.brain.wait(5)
+        self.brain.stdout.close()
+
+    def call(self, op, **more):
+        self.brain.stdin.write(json.dumps(dict(op=op, **more)) + "\n")
+        self.brain.stdin.flush()
+        answer = json.loads(self.brain.stdout.readline())
+        if "error" in answer:
+            raise ValueError(answer["error"])
+        return answer
+
+    def bodies(self, state=""):
+        return [r["body"] for r in self.mind.memories(all=True) if r["state"] == state]
+
+    def test_newer_replaces_and_stays_readable(self):
+        self.mind.keep("They are in class 8")
+        self.answers = [dict(number=1, different="class 9", relation="newer")]
+        self.assertEqual(self.mind.keep("They are in class 9"), "kept")
+        self.assertEqual((self.bodies(), self.bodies("old")), (["They are in class 9"], ["They are in class 8"]))
+        self.answers = [dict(number=1, different="", relation="same")]
+        self.assertEqual(self.mind.keep("They go to class 9"), "known")
+        r = self.mind.memories()[0]
+        self.assertEqual((r["heard"], r["sure"] > .8), (2, True))
+
+    def test_what_was_only_seen_does_not_overrule_what_was_said(self):
+        self.mind.keep("They live in Hamburg", source="told")
+        self.answers = [dict(number=1, different="Berlin", relation="newer")]
+        self.mind.keep("They live in Berlin", source="seen")
+        self.assertEqual((self.bodies(), self.bodies("doubt")), (["They live in Hamburg"], ["They live in Berlin"]))
+
+    def test_done_things_leave_the_list_and_time_runs_out(self):
+        self.mind.keep("Fix the door", "open")
+        self.answers = [dict(number=1, different="", relation="finishes")]
+        self.assertEqual(self.mind.keep("The door is fixed", "finished"), "finished")
+        self.assertEqual(self.bodies("done"), ["Fix the door"])
+        self.call("save", kind="learned", body="They have an exam", until=int(time.time()) - 5)
+        self.assertEqual((self.bodies(), self.bodies("over")), ([], ["They have an exam"]))
+
+    def test_only_what_was_really_said_is_kept(self):
+        self.answers = [dict(m1="fact", m2="order"), dict(body="They have 3 dogs"), dict(m1="fact"), dict(body="They have a dog called Rex"), dict(name="", it_is="nothing"), dict(holds="for good")]
+        self.assertEqual(self.mind.reflect(["I have dogs", "open chrome"]), 0)      # three were never mentioned
+        self.assertEqual(self.mind.reflect(["I moved house"]), 1)
+        self.assertEqual(self.bodies(), ["I moved house"])      # Rex only stands in the question, so their own words are taken
+        self.assertEqual(self.answers, [])
+
+    def test_projects_are_one_under_every_spelling(self):
+        same = self.module.same_name
+        egg = dict(name="SnapEgg", about="Snap an Egg. A game about eggs")
+        self.assertTrue(same("Snap an Egg", egg) and same("snapegg", egg))
+        self.assertFalse(same("Egg", egg) or same("Max", egg) or same("", egg))
+
+    def test_the_index_follows_the_folder(self):
+        top = self.folder / "files"
+        (top / "node_modules").mkdir(parents=True)
+        (top / "taxes 2026.txt").write_text("what the office wants", encoding="utf8")
+        (top / "passwords.txt").write_text("hunter2", encoding="utf8")
+        (top / "node_modules/x.js").write_text("taxes", encoding="utf8")
+        self.atlas.allow([top])
+        for _ in range(80):
+            time.sleep(.1)
+            state = self.atlas.ask("state")
+            if state["files"] and not state["left"] and not state["busy"]:
+                break
+        self.assertEqual([f["name"] for f in self.atlas.search(["taxes"])], ["taxes 2026.txt"])
+        self.assertEqual([f["name"] for f in self.atlas.search(["office"])], ["taxes 2026.txt"])
+        self.assertEqual(self.atlas.search(["hunter2"]), [])       # such a file is known by name only
+        shape = self.atlas.ask("map", hits=[f["id"] for f in self.atlas.search(["taxes"])], wide=2)
+        self.assertEqual(len(base64.b64decode(shape["points"])), 12000 * 7)
+        self.atlas.allow([])
+        self.assertEqual(self.atlas.ask("state")["files"], 0)
+
+    def test_old_memories_survive_the_new_version(self):
+        import sqlite3
+        db = sqlite3.connect(self.folder / "old.sqlite")
+        db.executescript("CREATE TABLE journal(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT,body TEXT,at INTEGER); INSERT INTO journal(kind,body,at) VALUES('note','They like tea',5),('learned','They own a boat',6);")
+        db.close()
+        out = subprocess.run([BUILT / "brain.exe", self.folder / "old.sqlite"], input=json.dumps(dict(op="memories")) + "\n", capture_output=True, text=True, encoding="utf8", timeout=10).stdout
+        self.assertEqual([(r["body"], r["source"], r["sure"]) for r in json.loads(out)["memories"]], [("They own a boat", "talk", .8), ("They like tea", "told", 1)])
 
 
 if __name__ == "__main__":

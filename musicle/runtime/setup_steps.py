@@ -266,6 +266,33 @@ def test_wake(part):
     return problem
 
 
+def do_meaning(part, report):
+    """The published table is shrunk to a quarter, in a form that is mapped and not loaded."""
+    report("building")
+    out = part.marks[0]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    done = run([PROGRAM / "target/release/atlas.exe", "--pack", part.files[0].dest, part.files[1].dest, out], 120)
+    if done.returncode:
+        raise Failure("The word table could not be built.", "Check that there is space on the disk, then retry.")
+
+
+def finds_by_meaning():
+    """A throwaway index with two sentences. The question shares no word with the right one."""
+    import tempfile
+    from atlas import EXE, WORDS
+    asks = [dict(op="put", source="check", key="a", name="", text="The cat sleeps on the sofa"), dict(op="put", source="check", key="b", name="", text="The bank sent an invoice"),
+            dict(op="search", texts=["kitten"], sources=["check"], least=.05)]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        done = subprocess.run([str(EXE), str(Path(folder) / "check.sqlite"), str(WORDS)], input="".join(json.dumps(a) + "\n" for a in asks), capture_output=True, text=True,
+                              encoding="utf8", timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    lines = done.stdout.strip().splitlines()
+    return len(lines) == 3 and [f["key"] for f in json.loads(lines[2]).get("found", [])][:1] == ["a"]
+
+
+def test_meaning(part):
+    return None if finds_by_meaning() else "It does not find things by meaning"
+
+
 def test_embeddings(part):
     size, problem = probe("import encoder\nprint(encoder.text_vectors(['ready']).shape[1])")
     return problem or (None if size == "384" else "Unexpected answer from the model")

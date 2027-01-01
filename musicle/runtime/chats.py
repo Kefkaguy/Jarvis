@@ -37,6 +37,8 @@ latest message.
 Be brief and direct. The first words are the answer itself, and when it is answered you stop: no introduction, no repeating what they asked, no praise, no remark about why a
 thing is interesting, no summary, no closing question or offer. A greeting, a mood or a passing remark gets one short sentence. A question gets one to three sentences. Only what
 really needs more, such as steps, a comparison, a text, code or an explanation they ask for in detail, gets more, and then only as much as it takes.
+What they tell you about their own life and work, such as what they decided, finished or still have to do there, is news and no order to you: take it in with a few words, such as “Very well, sir.”
+You did nothing with it, so never say that it is done, set or active now, and never that you cannot do it or have no access. It is remembered by itself.
 Plain sentences are the rule. Markdown only where the content needs it: lists for steps, a table for comparing several things, a code fence only for real code.
 What you show appears by itself beside your words. Never write a preview, a description or a table of the features of a picture, model, file or program.
 A short yes, yeah, no or ok is their answer to what you said last: act on it, or ask for the one thing you need to know, such as what they would like
@@ -85,22 +87,23 @@ ROUTED = dict(type="object", additionalProperties=False, required=["request", "a
 
 _beside = ThreadPoolExecutor(2, thread_name_prefix="habits")
 NAME = {"jarvis", "hey", "джарвис", "эй", "привет", "hi", "hello", "yo"}
-FIRST = dict(photo="Looking for pictures", questions="Preparing questions", model_3d="Looking for a 3D model", tool="Building it", drawing="Drawing",
+def shown(card):
+    """What a card held, in words, so that “one like that” can be understood."""
+    names = [i.get("name") or i.get("title") or "" for i in (card or {}).get("items", []) if isinstance(i, dict)][:5] if (card or {}).get("type") in ("files", "photos", "sketch") else []
+    return f" [showed {'files' if card['type'] == 'files' else 'pictures' if card['type'] == 'photos' else '3D models'}: {', '.join(names)}]" if names else ""
+
+
+FIRST = dict(files="Looking through your files", photo="Looking for pictures", questions="Preparing questions", model_3d="Looking for a 3D model", tool="Building it", drawing="Drawing",
              collection_3d="Opening the 3D collection")       # these are the answer, he only hands them over
 
-LEARN = """Read what a person said to their assistant Jarvis. facts: what will still be true and useful in a month: what they make, own, play, like
-or dislike, their work, plans and people, how they want to be answered.
-Only from their own words in said, never from guesses, from Jarvis or from texts and pictures they shared. No moods of the moment. An order or wish
-such as "play something calm" tells nothing lasting. Nothing about health, money, passwords or addresses. Leave out what known already holds. Most of the time there is nothing.
-Each fact is one short sentence that starts with They, in the language they used.
-busy: whether they say that they themselves are working on, studying or playing something at this time. Being tired, asking, wishing or having a
+BUSY = """Read what a person said to their assistant Jarvis. busy: whether they say that they themselves are working on, studying or playing something at this time. Being tired, asking, wishing or having a
 favourite is not that. activity: that occupation in two to six lowercase words, empty when busy is false."""
 
 
 class Chats:
-    def __init__(self, emit, act=None, known=lambda: {}, keep=lambda: 0, sight=None, learn=None, online=lambda: True, spoken=lambda: True):
+    def __init__(self, emit, act=None, known=lambda about="", chat="": {}, keep=lambda: 0, sight=None, learn=None, online=lambda: True, spoken=lambda: True):
         """act(text, chat) carries out a deed. known() is what he remembers. keep() is how many days to keep, 0 for ever. sight looks at
-        the screen. learn(fact) keeps a lasting fact. online() allows searching, spoken() keeping what was said aloud."""
+        the screen. learn(said, answers, chat) keeps what is worth it. online() allows searching, spoken() keeping what was said aloud."""
         self.emit, self.act, self.known, self.keep = emit, act, known, keep
         self.sight, self.learn, self.online, self.spoken = sight, learn, online, spoken
         self.quiet, self.doing = None, None
@@ -411,7 +414,7 @@ class Chats:
         return way if purpose.result() == "rule" or fits else None
 
     def route(self, chat, text):
-        rows = self.rows("select role,body,files,at from messages where chat=? order by rowid desc limit 9", chat)
+        rows = [(r, b + shown(json.loads(facts).get("card")), files, at) for r, b, files, at, facts in self.rows("select role,body,files,at,facts from messages where chat=? order by rowid desc limit 9", chat)]
         before = [(r, (clock.gap(rows[n + 2][3], at) if n + 2 < len(rows) else "") + b + "".join(f" [attached the {f['kind']} {f['name']}]" for f in json.loads(files)))
                   for n, (r, b, files, at) in enumerate(rows[1:])]
         files = [f["name"] for f in json.loads(self.rows("select files from messages where chat=? and role='user' order by rowid desc limit 1", chat)[0][0])]
@@ -447,7 +450,7 @@ class Chats:
             way.update(kind="deed", queries=[])
         if way["show"] == "tool" and way["kind"] != "deed" and way["about"] in ("them", "time") and self.theirs(way["request"]):
             way.update(show="none", kind="deed", queries=[])
-        if way["show"] in ("photo", "questions", "model_3d", "collection_3d", "drawing") and way["kind"] == "search":     # the card is the answer, or asks first
+        if way["show"] in ("files", "photo", "questions", "model_3d", "collection_3d", "drawing") and way["kind"] == "search":     # the card is the answer, or asks first
             way.update(kind="answer", queries=[])
         if way["kind"] == "search" and not way["queries"]:
             way["queries"] = [way["request"][:90]]
@@ -536,18 +539,15 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
         if not fresh or not localai.enabled():
             return
         try:
-            known = self.known().get("notes", [])
-            found = json.loads(conversation.turn(LEARN, dict(known=known, said=[b[:500] for _, b, _ in reversed(fresh)]), dict(
-                type="object", additionalProperties=False, required=["facts", "busy", "activity"], properties=dict(facts=dict(
-                    type="array", maxItems=2, items=dict(type="string", maxLength=150)), busy=dict(type="boolean"),
-                    activity=dict(type="string", maxLength=60))), max_tokens=240, temperature=0, passive=True, slot=3))
+            said = [b[:700] for _, b, _ in reversed(fresh)]
+            found = json.loads(conversation.turn(BUSY, dict(said=said), dict(type="object", additionalProperties=False, required=["busy", "activity"], properties=dict(
+                busy=dict(type="boolean"), activity=dict(type="string", maxLength=60))), max_tokens=50, temperature=0, passive=True, slot=3))
             for key, _, _ in fresh:
                 self.annotate(key, read=True)
             if found["busy"] and found["activity"].strip() and self.doing:
                 self.doing(found["activity"].strip())
-            for fact in found["facts"]:
-                if len(fact.strip()) > 8:
-                    self.learn(fact.strip())
+            answers = [b for b, in self.rows("select body from messages where chat=? and role='assistant' order by rowid desc limit 8", chat)]
+            self.learn(said, answers[::-1], chat)
         except Exception as problem:        # nothing depends on it
             print("Nothing learned:", type(problem).__name__, str(problem)[:120])
 
@@ -555,7 +555,8 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
 
     def prompt(self, chat, extra="", view=None, meant=""):
         """As much of the conversation as fits, latest first."""
-        known = self.known()
+        about = meant or next((b for r, b in self.rows("select role,body from messages where chat=? order by rowid desc limit 2", chat) if r == "user"), "")
+        known = self.known(about, chat)
         stamps = [r[0] for r in self.rows("select at from messages where chat=? order by rowid desc limit 2", chat)]
         lines = [VOICE, clock.sentence(last=stamps[1] if len(stamps) > 1 else 0) + " That is certain. What you learned ended earlier, so newer things exist that you do "
                  "not know. Never call this year the future."]
@@ -563,8 +564,12 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
             lines.append("From their calendar and to-do list, mention only if it matters: " + json.dumps({k: known[k] for k in ("calendar_next", "to_do") if known.get(k)}, ensure_ascii=False))
         if known.get("name"):
             lines.append(f"Their name is {known['name']}.")
-        if known.get("notes"):
-            lines.append("What you know about them: " + "; ".join(known["notes"][:40]))
+        few = len(known.get("notes", [])) <= 16 and not known.get("chosen")
+        if known.get("notes") and few:
+            lines.append("What you know about them: " + "; ".join(known["notes"]))
+        memo = {k: known[k] for k in (*([] if few else ["notes"]), "project", "last_project", "unfinished", "decided", "said_before", "those_days") if known.get(k)}
+        if known.get("manner"):
+            lines.append("How they want you to be. This comes before everything said above about your manner: " + "; ".join(known["manner"]))
         habits = learned.shown()
         lines.append("What they taught you to do when they say something: " + ("; ".join(habits.values()) if habits else "nothing yet") + " When they ask what you do in such a case, answer from "
                      "this list alone, in one sentence. For what is not in it they have taught you nothing, and you say so.")
@@ -595,6 +600,10 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
             pictures -= len(images)
             if view and not out:
                 images = [view]
+            if memo and not out and role == "user":
+                text = ("What you remember, for when it helps with their message. project: what they are on or speak of now, last_project: what they were on last. Use it when they come back to something, ask where they "
+                        "left off or what was decided, and do not bring it up otherwise. What is not in here you do not remember, and you say so: " + json.dumps(memo, ensure_ascii=False)
+                        + ("" if extra else f"\n\n---\nTheir message: {text}"))  + (f"\n\n{text}" if extra else "")
             if extra and not out:       # what was found stands right beside the question, there it is really used
                 text = (f"{extra}\n\n---\nTheir message: {text}" + (f"\nWhat it means here: {meant}" if meant and meant != body else "")
                         + f"\nAnswer it now, in {conversation.script(body or meant or 'a')}, from what stands above.")

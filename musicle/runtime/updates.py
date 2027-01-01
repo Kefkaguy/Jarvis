@@ -17,13 +17,20 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.3.0"
+VERSION = "4.4.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json")
 NOTES = [
+    dict(version="4.4.0", title="He knows what you work on", items=[
+        "Memory with source and certainty: what you said, what he noticed, until when it holds. Newer things replace older ones, and the older ones stay readable",
+        "Projects: found in the folders you allow or named by you, with what was decided, what is unfinished and the files you changed last",
+        "Ask where you left off, in any conversation. He remembers earlier talks by meaning",
+        "Find files by what they are about, in English and Russian. Your folders appear as particles and light up where something lies",
+        "A few sentences about each day, and a manner that fits how you write. All of it can be corrected and deleted under Memory",
+        "3D models without the sign of their website, with the name of who made them"]),
     dict(version="4.3.0", title="Real pictures, short answers", items=[
         "Show me a cat brings real pictures into the conversation, from Wikipedia and Openverse, with their source",
         "3D models come from Sketchfab and can be turned, enlarged and flipped through right in the conversation",

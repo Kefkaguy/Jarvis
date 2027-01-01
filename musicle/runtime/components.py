@@ -198,6 +198,11 @@ def catalogue(engine="cuda"):
                       (POINTER, 1282440864, "2a149b156108ab40d57fd70180588dc9124d63371c4c3b8e89a58b4af693bcb6"),
                       (POINTER_EYES, 445053344, "c266b29e6bcb099390175161d5fc4b83db3950a3bd62c0276ea384e316545aeb")], HOME),
                   required=False, after=("engine",), licence="Apache 2.0", needs="2.4 GB of video memory while in use", room=6),
+        Component("meaning", "Words and their meaning", "Memory and music", "Finds files, memories and conversations by meaning, in Rust and without a running model", "potion-multilingual-128M",
+                  [File(HF.format("minishlab/potion-multilingual-128M", "73908c3438cf03b6a01bcb9611d62b23d0726f08", n), size, CACHE / ("potion-" + n), sha256=digest, keep=False) for n, size, digest in (
+                      ("model.safetensors", 512361560, "14b5eb39cb4ce5666da8ad1f3dc6be4346e9b2d601c073302fa0a31bf7943397"),
+                      ("tokenizer.json", 18616131, "19f1909063da3cfe3bd83a782381f040dccea475f4816de11116444a73e1b6a1"))],
+                  marks=(HOME / "meaning/words.bin",), step="meaning", test="meaning", licence="MIT", space=145_000_000),
         Component("embeddings", "Multilingual E5", "Memory and music", "Compares meanings, used to match music to a request", "small",
                   hub("intfloat/multilingual-e5-small", "614241f622f53c4eeff9890bdc4f31cfecc418b3", [
                       ("config.json", 655, "60a2a84020f1d74cc53ea9e8c4e91cf4af6c2b68"),

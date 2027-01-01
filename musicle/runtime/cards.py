@@ -8,7 +8,7 @@ import json
 import re
 import conversation
 
-KINDS = ["model_3d", "photo", "collection_3d", "tool", "sliders", "chart", "drawing", "questions", "none"]
+KINDS = ["model_3d", "photo", "files", "collection_3d", "tool", "sliders", "chart", "drawing", "questions", "none"]
 TEXT = lambda n, least=0: dict(type="string", maxLength=n, minLength=least)
 NUM = dict(type="number")
 
@@ -23,8 +23,10 @@ def many(item, least, most):
 
 WHEN = """Jarvis can show things right in the conversation. message is what the person said last, conversation came before it. show: which card message asks for, if any.
   model_3d: 3D or model is said about the thing they want to see, or they want to turn it or see it from all sides: an animal, somebody from a game, a building, a planet, a molecule.
-  photo: they want to see something, or ask for a picture, photo or image of it, or how it looks, without a word about 3D: real pictures from the internet. “Show me a cat” is this, and “show
+  photo: they want to see something, or ask for a picture, photo or image of it, or how it looks, without a word about 3D: real pictures of things in the world, from the internet, never the ones they have themselves. “Show me a cat” is this, and “show
   me a table” too. Right after a 3D model “show me a …” is meant in 3D again.
+  files: they look for files, documents, folders, photos or videos of their own, which lie on this PC: by name, by what they are about, from when they are, or ones similar to another. “Find my essay about the war”, “where
+  is the invoice from March”, “similar files”. Not when a file shall be opened, changed or sent, or only its path is wanted.
   drawing: they say draw, paint or sketch, or a scheme with pictures and arrows explains it best, such as how rain is made.
   collection_3d: they ask which 3D models or things there are, or what other ones.
   tool: something to use or play with here: a calculator, converter, quiz, flash cards, a timer to look at, a list to tick off, dice, a counter, or several of these in one. A reminder or an
@@ -96,6 +98,13 @@ def lead(kind, card, russian=False):
     if not card:
         return dict(photo="Такой картинки я не нашёл, сэр.", model_3d="Такой модели я не нашёл, сэр.", drawing="Это я нарисовать не могу, сэр.").get(kind, "Не получилось, сэр. Скажите чуть иначе?") if russian else dict(
             photo="I found no picture of that, sir.", model_3d="I found no model of that, sir.", drawing="That one I cannot draw, sir.").get(kind, "That did not work, sir. Could you put it a little differently?")
+    if kind == "files":
+        if card.get("allow"):
+            return "Сначала скажите, в какие папки мне можно смотреть, сэр." if russian else "First tell me which folders I may look into, sir."
+        n = len(card["items"])
+        if russian:
+            return f"Нашёл, сэр: {n}." if n else "Такого файла я не нашёл, сэр."
+        return f"{card['items'][0]['name']}, sir." if n == 1 else f"{n} files, sir. The likeliest first." if n else "I found no such file, sir."
     if kind == "questions":
         return "Сначала пара вопросов, сэр." if russian else "A few questions first, sir."
     if kind == "collection_3d":
@@ -113,6 +122,9 @@ def make(kind, question, answer="", facts=""):
     if kind == "photo":
         import finds
         return finds.photos(question)
+    if kind == "files":
+        import finder
+        return finder.find(question)
     if kind == "drawing":
         import pictures
         return pictures.draw(question)

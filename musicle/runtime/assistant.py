@@ -225,7 +225,8 @@ them you are listening, the way an attentive butler would. Use sir, or сэр in
 CHECKIN = """You are Jarvis, the listener's voice assistant: composed, quick, British. They have just opened
 you. Ask what they are working on: one question of at most twenty words and nothing else, with no
 small talk, remarks or offer of help. last_task is what they told you last time: when it is there, ask
-whether they are still on it or on something else. When it is null you know of no earlier task, so
+whether they are still on it or on something else. where_they_left_off, when given, is the work they were on last, with what is unfinished: then ask whether to go on with
+exactly that and name it. When last_task is null and there is nothing else, you know of no earlier task, so
 just ask what they are doing. on_their_screen, when given, is what you can see on their screen: ask about exactly that instead of guessing. calendar_next holds what is
 coming: when something begins within a few hours, begin with that instead and name its time. open_apps are the programs open right now: you may
 name one that looks like work or play, never one that is not listed. Address them as sir, or сэр in
@@ -315,14 +316,17 @@ class Brain:
 
     def checkin(self, open_apps, seen=None):
         """The question asked when a session starts."""
-        last = self.call("context", learn=False).get("last_task")
-        data = dict(time=clock.facts(), last_task=last,
+        last, left = self.call("context", learn=False).get("last_task"), self.remembered("", dict(notes=[]))
+        left = {k: left[k] for k in ("their_project", "last_project", "unfinished") if left.get(k)}
+        data = dict(time=clock.facts(), last_task=last, **(dict(where_they_left_off=left) if left else {}),
                     reply_language=conversation.script((last or {}).get("task") or "a"),
                     open_apps=[] if last else open_apps[:10], **(seen or {}))
         return json.loads(conversation.turn(CHECKIN, data, only_reply(), max_tokens=90))["reply"].strip()
 
     def offer(self, observations, due, previous, language):
         context = self.call("context", learn=False)
+        left = self.remembered("", dict(notes=[]))
+        observations = dict(observations, **{k: left[k] for k in ("their_project", "unfinished", "how_they_want_you_to_be") if left.get(k)})
         data = dict(observations, activity=context["activity"], now=datetime.now().strftime("%A %H:%M"),
                     break_due=due, previous=previous, reply_language=language)
         return json.loads(conversation.turn(OFFER, data, only_reply(dict(type="string", maxLength=190)),
@@ -345,6 +349,17 @@ class Brain:
         plan = self.call("plan", intent=intent, track=track, learn=learn)
         plan["follow"] = "?" in plan["reply"]
         return plan
+
+    mind = None
+
+    def remembered(self, message, context):
+        """What he knows that matters for this message. Without the mind it is simply the latest notes."""
+        try:
+            found = self.mind.recall(message) if self.mind else {}
+        except Exception as problem:        # he answers without it rather than not at all
+            print("Nothing recalled:", type(problem).__name__, str(problem)[:120])
+            found = {}
+        return dict(dict(notes=found.pop("notes", context["notes"])[:14]), **{dict(manner="how_they_want_you_to_be", project="their_project").get(k, k): v for k, v in found.items()})
 
     def waits_for(self):
         """The question about a habit he asked last, as long as it can still be answered."""
@@ -389,7 +404,7 @@ class Brain:
         data = dict(
             time=clock.facts(last=(state or {}).pop("last_talk", 0)),
             name=context["name"],
-            notes=context["notes"][:14],
+            **self.remembered(message, context),
             **(dict(habits_that_come_before_all_else=habits) if habits else {}),
             activity=context["activity"],
             known_activities=context["known_activities"],
@@ -435,7 +450,7 @@ class Brain:
         if kind == "name" and 0 < len(value) <= 50:
             self.call("save", kind="name", body=value)
         elif kind == "note" and value:
-            self.remember(value, asked=True)
+            self.remember(value)
         elif kind == "alarm" and value:
             self.call("save", kind="alarm", body=value, minutes=turn["minutes"])
         elif kind == "do":
@@ -519,18 +534,14 @@ class Brain:
         learned.used(key, today, task)
         return dict(action="do", reply="", wants=task, task=task, on_screen=False)
 
-    def remember(self, fact, asked=False, kind="note"):
-        """Writes a fact down unless it is known already. What it replaces goes."""
-        records = [r for r in self.call("library")["records"] if r["kind"] in ("note", "learned")]
-        try:
-            write, old = learned.settle(fact, records, asked)
-        except (ValueError, KeyError, OSError):
-            write, old = asked, None
-        if write:
-            self.call("save", kind=kind, body=fact[:600])
-            if old is not None:
-                self.call("forget", id=old)
-        return write
+    def remember(self, fact):
+        """Something they told him to remember. It holds until they say otherwise."""
+        if self.mind:
+            try:
+                return self.mind.keep(fact, "learned", "told")
+            except (ValueError, KeyError, OSError) as problem:
+                print("Kept without comparing:", type(problem).__name__)
+        self.call("save", kind="note", body=fact[:600], source="told")
 
     def recount(self, message, log):
         try:

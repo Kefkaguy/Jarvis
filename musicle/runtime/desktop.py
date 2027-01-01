@@ -14,8 +14,10 @@ from chats import Chats
 from agenda import Agenda
 from mail import Mail
 from live import Live
+import atlas
 import finds
 import learned
+import mind
 import memory
 import pc
 import you
@@ -131,9 +133,13 @@ class App(QMainWindow):
         online = lambda: permissions.rule("search") != "off"
         self.sight = Sight(lambda: self.prefs.value("brain/look", True, type=bool) and permissions.rule("look") != "off", online)
         self.chats = Chats(self.chat_event, lambda text, chat: bridge.later(lambda: self.deed(text, chat)), self.known,
-                           lambda: self.prefs.value("ui/keep", 0, type=int), self.sight, self.noticed, online,
+                           lambda: self.prefs.value("ui/keep", 0, type=int), self.sight, lambda *a: 0, online,
                            lambda: self.prefs.value("brain/savechat", True, type=bool))
         self.chats.waits = self.brain.waits_for
+        self.atlas = atlas.atlas
+        self.mind = self.brain.mind = mind.Mind(self.brain.call, self.atlas, lambda: self.chats, lambda: bridge.emit("mind", {}))
+        self.chats.learn = self.mind.reflect
+        self.minding = self.minded = 0.
         self.chats.doing = lambda activity: self.brain.call("plan", track=None, learn=self.enabled("learn"), intent=dict(
             action="talk", reply="", topic="", family="keep", days=0, span=1, activity=activity))
         self.agenda = Agenda(lambda: bridge.emit("calendar", {}), lambda: self.brain.call("context", learn=False))
@@ -264,14 +270,14 @@ class App(QMainWindow):
             turn, words = self.turn, sound.short(data["body"])
             self.signal.emit(lambda: self.say(words, turn, shown=False))
 
-    def known(self):
-        """What every answer may lean on: memory, taste and what is on the screen."""
-        return dict(self.brain.call("context", learn=False), taste=self.taste, **self.sight.context(), **self.agenda.short())
-
-    def noticed(self, fact):
-        """Something lasting he learned from what was said."""
-        if self.brain.remember(fact[:300], kind="learned"):
-            self.signal.emit(self.surface.update)
+    def known(self, about="", chat=""):
+        """What every answer may lean on: memory, taste and what is on the screen. about is the message it is for."""
+        try:
+            remembered = self.mind.recall(about, chat) if about else {}
+        except Exception as problem:        # an answer without memory is better than none
+            print("Nothing recalled:", type(problem).__name__, str(problem)[:120])
+            remembered = {}
+        return dict(self.brain.call("context", learn=False), **remembered, taste=self.taste, **self.sight.context(), **self.agenda.short())
 
     def deed(self, text, chat):
         """Something typed in a conversation that asks for more than words."""
@@ -474,6 +480,9 @@ class App(QMainWindow):
         you.FILE.unlink(missing_ok=True)
         learned.FILE.unlink(missing_ok=True)
         finds.forget()
+        self.mind.now = 0
+        self.prefs.remove("mind")
+        task(lambda: self.atlas.ask("clear"))
         lib.clear_learning(self.listener)
         self.new_thread()
         self.sight.forget()
@@ -527,11 +536,13 @@ class App(QMainWindow):
             task(self.scan_apps)
             self.study_music()
             self.keep_diary()
-            self.tidy_memory()
+            self.think_back()
             task(models3d.tidy)
         opts = {key: self.enabled(key) for key in ("learn", "tracking", "projects", "reminders")}
         result = self.brain.call("tick", **opts, minutes=self.prefs.value("brain/minutes", 60, type=int))
         context = result["context"]
+        if result.get("app") and opts["projects"] and opts["tracking"]:
+            self.job(lambda: self.mind.observe(result), lambda _: None, lambda _: None)
         self.activity = context
         self.context = ("Family   /   " if self.family_ids is not None else "") + (context or "Local assistant")
         if self.loaded and not self.player.pause and self.curr and opts["learn"]:
@@ -594,22 +605,32 @@ class App(QMainWindow):
             self.roomy = time.monotonic()
             self.job(memory.let_go, lambda _: None, lambda _: None)
 
-    def tidy_memory(self):
-        """Now and then he goes through what he picked up himself and throws out what was only true that day or stands there twice."""
-        if not self.at_rest() or time.monotonic() - self.tidied < 1800:
+    def think_back(self):
+        """Now and then, when nobody waits: new folders with work in them, the diary of yesterday, and how he shall speak. A model that rests is not woken for it more than once in two hours."""
+        if not self.at_rest() or self.minding or time.monotonic() - self.minded < 600:
             return
-        self.tidied = time.monotonic()
+        self.minding = True
 
-        def tidy():
-            records = self.brain.call("library")["records"]
-            newest = max([r["id"] for r in records if r["kind"] == "learned"], default=0)
-            if newest <= self.prefs.value("brain/tidied", 0, type=int):
-                return
-            for id in learned.tidy(records):
-                self.brain.call("forget", id=id)
-            self.prefs.setValue("brain/tidied", newest)
-            self.signal.emit(self.surface.update)
-        self.job(tidy, lambda _: None, lambda _: None)
+        def done(name, value=None):
+            if value is not None:
+                self.prefs.setValue("mind/" + name, value)
+            return self.prefs.value("mind/" + name)
+
+        def round():
+            try:
+                if time.monotonic() - self.minded > 7200 or not self.minded or self.model_awake():
+                    self.minded = time.monotonic()
+                    self.mind.work(done)
+            finally:
+                self.minding = False
+        self.job(round, lambda _: None, lambda _: None)
+
+    @staticmethod
+    def model_awake():
+        try:
+            return requests.get(conversation.URL + "/props", headers=conversation.local_key(), timeout=1).json().get("is_sleeping") is False
+        except (requests.RequestException, ValueError):
+            return False
 
     def keep_diary(self):
         """Every few hours one sentence about what is on the screen. The picture itself is never kept."""
@@ -981,7 +1002,23 @@ class App(QMainWindow):
                 reply += " Какой путь скопировать?" if russian else " Which path should I copy?"
             finish(reply)
 
-        self.job(lambda: file_search.search(plan["name"], plan["kind"], current), found, finish)
+        def look():
+            if not plan["copy"] and plan["kind"] != "folder" and self.atlas.folders():
+                made = self.chats.made("files", plan.get("wants") or plan["name"])
+                if made["card"] and made["card"]["items"]:
+                    return made
+            return file_search.search(plan["name"], plan["kind"], current)
+
+        def came(result):
+            if not isinstance(result, dict):
+                return found(result)
+            if current():
+                self.waiting = self.acting = self.searching = False
+                self.status = "Jarvis"
+                self.answer = result["reply"]
+                self.told_chat(turn, result["reply"], card=result["card"])
+                self.say(result["reply"], turn, shown=False)
+        self.job(look, came, finish)
 
     @staticmethod
     def meant(text, plan):
@@ -1760,6 +1797,7 @@ class App(QMainWindow):
         self.view.bridge.closed = True
         self.chats.close()
         self.agenda.close()
+        self.atlas.close()
         task(self.mail.close)
         self.models.close()
         self.monitor.close()

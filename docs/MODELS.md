@@ -12,6 +12,7 @@
 | Russian voice | Silero v5.6 | CC BY-NC-SA 4.0, personal use |
 | Wake word | Sherpa KWS, openWakeWord | Apache 2.0, models CC BY-NC-SA 4.0 |
 | Music matching | multilingual-e5-small | MIT |
+| Search by meaning | potion-multilingual-128M, a table and no running model | MIT |
 
 Sizes, sources and checksums are in `components.py`.
 

@@ -1,4 +1,5 @@
 // Cards in a conversation. One purpose each, and the words around them make sense without them.
+import { Files } from './files'
 import { signal } from '@preact/signals'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call } from './bridge'
@@ -98,7 +99,7 @@ function Sketch({ c }: { c: any }) {
   const turn = (d: number) => { go((at + d + c.items.length) % c.items.length); playing.value = me }
   const player = <iframe key={m.uid} title={m.name} sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" referrerpolicy="no-referrer" src={`https://sketchfab.com/models/${m.uid}/embed?autostart=1&autospin=0&dnt=1&ui_theme=dark&ui_infos=0&ui_stop=0&ui_inspector=0&ui_help=0&ui_settings=0&ui_vr=0&ui_ar=0&ui_annotations=0&ui_watermark=0&ui_hint=0`} />
   return <section class="card f-card"><div ref={box} class="f-player">{on && !large ? player : <button type="button" onClick={() => { playing.value = me }}><Icon name="models" /><span>{large ? '' : 'Show again'}</span></button>}</div>
-    <div class="row f-line"><button type="button" class="link cut grow" onClick={() => open(m.url)}>{m.name}<small>{m.by}, Sketchfab</small></button>{c.items.length > 1 && <><IconButton icon="back" label="Previous" onClick={() => turn(-1)} /><small class="mono dim">{at + 1} / {c.items.length}</small><IconButton icon="next" label="Next" onClick={() => turn(1)} /></>}<IconButton icon="max" label="Larger" onClick={() => { playing.value = me; grow(true) }} /></div>
+    <div class="row f-line"><button type="button" class="link cut grow" title={m.name} onClick={() => open(m.url)}>{m.by}</button>{c.items.length > 1 && <><IconButton icon="back" label="Previous" onClick={() => turn(-1)} /><small class="mono dim">{at + 1} / {c.items.length}</small><IconButton icon="next" label="Next" onClick={() => turn(1)} /></>}<IconButton icon="max" label="Larger" onClick={() => { playing.value = me; grow(true) }} /></div>
     {large && <Over close={() => grow(false)} label={m.name} class="huge"><div class="row"><h2 class="grow cut" style="margin:0">{m.name}</h2><IconButton icon="x" label="Close" onClick={() => grow(false)} /></div><div class="f-player f-full">{player}</div></Over>}</section>
 }
 /** Shown as a picture file, so nothing inside it could run even if it tried. */
@@ -126,6 +127,7 @@ export function Card({ c, used }: { c: any; used?: boolean }) {
   if (c.type === 'model_3d') return <Model c={c} />
   if (c.type === 'calendar') return <Days c={c} />
   if (c.type === 'photos') return <Photos c={c} />
+  if (c.type === 'files') return <Files c={c} />
   if (c.type === 'sketch') return <Sketch c={c} />
   if (c.type === 'picture') return <Picture c={c} />
   if (c.type === 'collection_3d') return <Collection c={c} />

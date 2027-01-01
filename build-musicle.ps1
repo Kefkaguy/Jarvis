@@ -2,7 +2,7 @@ $ErrorActionPreference="Stop"
 Push-Location $PSScriptRoot
 try {
  $env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'DJKefka\target'
- cargo build --release --bin brain -j 2
+ cargo build --release --bin brain --bin atlas -j 2
  if ($LASTEXITCODE) { throw "Rust assistant build failed" }
  $python=Join-Path $env:LOCALAPPDATA "DJKefka\venv\Scripts\python.exe"
  uv pip install --python $python yt-dlp==2026.12.12 yt-dlp-ejs==0.9.0

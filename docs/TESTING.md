@@ -138,3 +138,14 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 | Speech service at rest | 0.09 GB, before about 3 GB |
 | Model server | 1.4 GB awake, closed when asleep, starts in 2.6 s |
 | Not tested | the real microphone, a real Roblox Studio, habits in Russian beyond single sentences |
+
+## 4.4
+
+| What | Result |
+|---|---|
+| Files by meaning, 25 questions in English and Russian over 19 invented files | 25 of 25 in first place |
+| 30,000 generated files | names after 4 s, start and first search 0.1 s, search 1 to 75 ms, 20 MB of memory of its own |
+| Two invented people, 24 and 20 messages: what is kept, replaced, finished, left out | all 24, all but the wedding folder of the second |
+| What to show, 34 sentences | 34 of 34 |
+| A new conversation: where did we leave off, what did I decide, what is my dog called | answered from memory |
+| Not tested | a real disk of the owner, weeks of real use, working times over a real day, an upgrade of the owner's own memory beyond a made-up old database |
