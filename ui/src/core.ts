@@ -102,6 +102,8 @@ export class Core {
   private at_: Record<string, WebGLUniformLocation | null> = {}
   private counts = { index: 0, grain: 0, first: 0, steps: 0, outer: 0 }
   private buffers: WebGLBuffer[] = []
+  private box = ''
+  private touched = performance.now()
   failed = false
   suspended = false
 
@@ -110,7 +112,9 @@ export class Core {
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null })
     canvas.addEventListener('webglcontextrestored', () => this.build())
     this.build()
-    const loop = (ms: number) => { requestAnimationFrame(loop); this.frame(ms) }
+    for (const e of ['pointermove', 'keydown', 'wheel']) addEventListener(e, () => { this.touched = performance.now() }, { passive: true })
+    // Between two pictures the page really rests. Asking for every frame of the screen would wake everything 60 to 240 times a second.
+    const loop = (ms: number) => { const rest = this.frame(ms); rest > 20 ? setTimeout(() => requestAnimationFrame(loop), rest - 6) : requestAnimationFrame(loop) }
     requestAnimationFrame(loop)
   }
 
@@ -158,11 +162,15 @@ export class Core {
     this.counts = { index: k, grain: grains, first, steps, outer: shells[0] }
   }
 
-  private frame(ms: number) {
+  /** Draws one picture and says how many milliseconds may pass until the next. */
+  private frame(ms: number): number {
     const gl = this.gl, still = this.still.matches
-    if (!gl || document.hidden || this.suspended) return
+    if (!gl || document.hidden || this.suspended) return 160
     const calm = this.phase === 'idle' || this.phase === 'asleep'
-    if (ms - this.last < (still ? 250 : this.light ? 32 : calm ? 24 : 12)) return
+    const settled = Math.abs(this.at.x - this.place.x) + Math.abs(this.at.y - this.place.y) + Math.abs(this.at.size - this.place.size) < 1.5 && !!this.born && ms - this.born > 2600
+    const away = ms - this.touched > 40_000 || !document.hasFocus()      // nobody is looking closely
+    const pause = still ? 250 : !settled ? 12 : away && calm ? 110 : this.place.size < 40 ? calm || this.phase === 'loading' ? 200 : 50 : this.light ? 45 : calm || this.phase === 'loading' ? 40 : 15
+    if (ms - this.last < pause - 5) return pause - (ms - this.last)
     const dt = Math.min(.1, (ms - (this.last || ms - 16)) / 1000)
     this.last = ms
     if (!this.born) { this.born = ms; Object.assign(this.at, this.place) }
@@ -178,13 +186,17 @@ export class Core {
     for (let i = 0; i < 3; i++) { this.lit[i] += (lit[i] - this.lit[i]) * ease; this.steel[i] += (steel[i] - this.steel[i]) * ease }
 
     const dpr = Math.min(devicePixelRatio || 1, this.light ? 1 : 2), w = innerWidth, h = innerHeight
-    if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
-      this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr)
+    // At rest only the square around the core is a canvas. Otherwise the whole window would be put together anew for every picture.
+    const r = settled ? Math.ceil(this.place.size * 2.7 + 12) : 0, left = settled ? Math.max(0, Math.floor(this.place.x - r)) : 0, top = settled ? Math.max(0, Math.floor(this.place.y - r)) : 0
+    const wide = settled ? Math.min(w, Math.ceil(this.place.x + r)) - left : w, tall = settled ? Math.min(h, Math.ceil(this.place.y + r)) - top : h, box = [left, top, wide, tall, dpr].join()
+    if (this.box !== box) {
+      this.box = box; this.canvas.width = Math.round(wide * dpr); this.canvas.height = Math.round(tall * dpr)
+      Object.assign(this.canvas.style, { left: left + 'px', top: top + 'px', width: wide + 'px', height: tall + 'px', right: 'auto', bottom: 'auto' })
     }
     gl.viewport(0, 0, this.canvas.width, this.canvas.height)
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT)
     const u = this.at_, n = this.now, set = (name: string, value: number) => gl.uniform1f(u[name], value)
-    gl.uniform2f(u.Res, w, h); gl.uniform2f(u.Centre, this.at.x, this.at.y)
+    gl.uniform2f(u.Res, wide, tall); gl.uniform2f(u.Centre, this.at.x - left, this.at.y - top)
     set('Scale', this.at.size); set('Time', still ? 0 : ms / 1000); set('Spin', this.spin); set('Dpr', dpr); set('Shown', this.shown)
     const small = Math.max(0, Math.min(1, (90 - this.at.size) / 60))
     set('Small', small)
@@ -195,5 +207,6 @@ export class Core {
     if (small < .6) gl.drawElements(gl.LINES, this.counts.index, gl.UNSIGNED_INT, 0)
     else for (let s = 0; s < this.counts.outer; s += this.light ? 3 : 6) gl.drawElements(gl.LINES, this.counts.steps * 2, gl.UNSIGNED_INT, s * this.counts.steps * 8)
     if (small < .6) { set('Grain', 1); gl.drawArrays(gl.POINTS, this.counts.first, this.counts.grain) }
+    return pause
   }
 }

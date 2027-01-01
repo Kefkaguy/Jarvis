@@ -91,3 +91,9 @@ For everything else (`tool`) the model writes A2UI Express, the short form of Go
 ## The first questions
 
 `ui/src/meet.tsx` asks, `you.py` turns the answers into sentences, interests and calendar entries. In the setup they are only kept in `about-you.json`, because nothing is installed yet. Jarvis applies them when he starts (`you.apply`). A second round removes what the first one made and nothing else. Who had Jarvis before is asked once.
+
+Beside the questions twelve thousand particles turn from one object into the next (`ui/src/morph.tsx`). `tools/make_shapes.py` made the clouds once from the 3D collection, they lie in `shapes.zip`.
+
+## Habits and facts
+
+`learned.py` follows the memory guides of Anthropic (look into memory first, keep it tidy, change instead of adding) and OpenAI (everything can be seen, corrected and deleted). Teaching asks the model three small questions one after the other: what the rule is, whether it belongs to a known habit, and what will differ each time. A habit is stored as programs, other orders, special cases and that open question. When its situation comes up, `Brain.routine` asks the open question, `learned.today` fits the programs to the answer, and the usual task carries it out. `learned.settle` decides for every new fact whether it is lasting, known or replaces another, and `tidy` asks the same about old entries.

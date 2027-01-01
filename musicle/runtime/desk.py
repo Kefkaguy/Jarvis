@@ -9,6 +9,7 @@ import time
 from PySide6.QtWidgets import QFileDialog
 import conversation
 import f5_voice
+import learned
 import library as lib
 import memory
 import models3d
@@ -176,6 +177,15 @@ class Desk(Files, Meeting):
         self.refreshed()
 
     @method
+    def habits(self):
+        return [dict(h, does=learned.order(h), shown=learned.to_you(h["when"]), asks=learned.to_you(h["varies"])) for h in learned.load()]
+
+    @method
+    def habit(self, id, when="", does="", varies="", drop=False):
+        learned.drop(id) if drop else learned.change(id, when, does, varies)
+        return self.habits()
+
+    @method
     def assign(self, exe, activity):
         s = self.a.surface
         name = s.names.get(exe, exe).lower()
@@ -232,6 +242,18 @@ class Desk(Files, Meeting):
 
     # --- 3D models
 
+    @method(window=True)
+    def scene(self):
+        """The viewer is large, so the page gets it with the first model."""
+        if not getattr(self, "viewer", False):
+            self.a.view.page().runJavaScript((Path(__file__).parent / "ui/scene.js").read_text(encoding="utf8"))
+            self.viewer = True
+        return True
+
+    @method
+    def model3d(self, id):
+        return models3d.load(id)
+
     def met(self):
         you.apply(self.a.brain.call, self.a.agenda)
         self.refreshed()
@@ -261,7 +283,7 @@ class Desk(Files, Meeting):
         a = self.a
         vault, profile = a.brain.call("library"), a.brain.call("context", learn=False)
         chats = [a.chats.open(c["id"]) for c in a.chats.list(limit=10000)]
-        data = dict(profile=profile, memory=vault, conversations=chats, calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
+        data = dict(profile=profile, habits=learned.load(), memory=vault, conversations=chats, calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
         return self.save("Jarvis export.json", json.dumps(data, indent=1, ensure_ascii=False, default=str))
 
     # --- files for conversations

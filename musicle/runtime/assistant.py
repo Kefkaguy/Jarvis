@@ -4,12 +4,16 @@ Nothing here matches particular phrases. The model decides what was asked, the
 Rust brain owns memory, and the desktop carries the action out.
 """
 import json
+import re
 import subprocess
 import threading
+import time
 from datetime import datetime
 from assets import HOME, PROGRAM
+import cards
 import clock
 import conversation
+import learned
 
 STRING = dict(type="string")
 
@@ -25,6 +29,7 @@ def action(kind, /, reply=STRING, **fields):
 CONTROLS = ["scroll_down", "scroll_up", "back", "refresh", "new_tab", "close_tab", "next_tab", "fullscreen", "escape", "enter",
             "page_down", "page_up", "home", "end", "copy", "paste", "undo", "select_all", "save"]
 HOUSE = dict(activity=STRING)
+PARTS = dict(type="array", minItems=1, maxItems=5, items=dict(type="string", minLength=2, maxLength=90))
 # Each action carries only its own fields, so the model writes little and can't mix them up.
 SCHEMA = dict(anyOf=[
     action("play", artist=STRING, song=STRING, game=STRING, query=dict(type="string", minLength=2),
@@ -37,10 +42,10 @@ SCHEMA = dict(anyOf=[
     action("preference", query=STRING, activity=STRING),
     action("recall", days=dict(type="integer", minimum=0, maximum=365),
            span=dict(type="integer", minimum=1, maximum=31)),
-    action("press", reply=dict(const=""), is_everything=dict(type="boolean"), what=dict(type="string", minLength=1)),
-    action("control", reply=dict(const=""), is_everything=dict(type="boolean"), control=dict(type="string", enum=CONTROLS)),
-    action("open", reply=dict(const=""), is_everything=dict(type="boolean"), program=STRING, account=STRING, go_to=STRING),
-    action("watch", reply=dict(const=""), is_everything=dict(type="boolean"), query=dict(type="string", minLength=1), newest=dict(type="boolean")),
+    action("press", reply=dict(const=""), parts=PARTS, what=dict(type="string", minLength=1)),
+    action("control", reply=dict(const=""), parts=PARTS, control=dict(type="string", enum=CONTROLS)),
+    action("open", reply=dict(const=""), parts=PARTS, program=STRING, account=STRING, go_to=STRING),
+    action("watch", reply=dict(const=""), query=dict(type="string", minLength=1), newest=dict(type="boolean")),
     action("family", on=dict(type="boolean")),
     action("erase_music", reply=dict(const="")),
     action("look_up", reply=dict(const=""), query=dict(type="string", minLength=2)),
@@ -52,9 +57,18 @@ SCHEMA = dict(anyOf=[
            copy=dict(type="boolean")),
     action("copy_path", reply=dict(const=""), number=dict(type="integer", minimum=1, maximum=12)),
     action("do", reply=dict(const=""), task=dict(type="string", minLength=3), on_screen=dict(type="boolean")),
+    action("show", reply=dict(const=""), card=dict(type="string", enum=[k for k in cards.KINDS if k != "none"])),
+    action("teach", reply=dict(const="")),
     action("name", value=STRING), action("note", value=STRING),
     action("alarm", value=STRING, minutes=dict(type="integer", minimum=1, maximum=525600)),
 ])
+
+
+def schema(habits):
+    """With the habits he has, so that only a real one can be meant."""
+    if not habits:
+        return SCHEMA
+    return dict(anyOf=[action("routine", habit=dict(type="string", enum=list(habits)), today=STRING), *SCHEMA["anyOf"]])
 
 TASK = """You are Jarvis, the listener's assistant on their own PC: composed, quick and capable, a British butler
 with dry wit who gets things done. Call them sir, or сэр in Russian. You control their music, their
@@ -66,7 +80,8 @@ wants: first write what they really said and want, as one short sentence from th
   recognition and often wrong. also_heard is a second reading of the same sound: compare both, by sound too, and take the order that makes sense
   for a PC assistant at this moment. An order is easily heard as a report, "stopped the music" for "stop the music": people hardly ever
   report what you did, so it is the order. Your name is often garbled at the beginning, leave it out. Song lyrics and other people's talk may be
-  mixed in, leave them out. Yes, do it or go on means exactly what you offered or asked last. Everything else follows from wants.
+  mixed in, leave them out. Full stops stand in odd places, so read across them. When they explain what they mean by words of theirs, or what you shall do whenever they say or do
+  something, that is a rule and no order for now, and wants is the whole rule: “When I say I want to rest, play calm music and dim the screen.” Yes, do it or go on means exactly what you offered or asked last. Everything else follows from wants.
 Only the latest message can ask for something, though it may do so by agreeing to what you just offered. When it is just your name, a
 greeting, or a stray word or fragment picked up from a song or the room, it asks for nothing: use talk with a few words. Never
 redo an earlier request unless the latest message itself asks for that.
@@ -99,7 +114,8 @@ press: they want one thing pressed, opened, chosen or played that is already in 
 control: they want just one of these done in front_window, and it is never press, not even a new tab: scrolling, going back a page, refreshing, a new, next or
   closed tab, full screen, copy selection, paste, undo, save, or a single key. Copy a found path via copy_path.
   home and end are the top and bottom of a page.
-open: they want one thing opened or brought up and nothing done in it: a program, a game, a site, a Google search, or
+open: they want one thing opened or brought up and nothing done in it. A project, map, experience, document or chat that lives inside a program is no program: with its program
+  not in front it is do, with its name in front_window it is press. Never open the program instead and leave it at that. A program, a game, a site, a Google search, or
   Chrome as one of its accounts. Fill what fits and leave the rest empty. program: a program or game installed on a PC, as they said it. YouTube,
   Wikipedia, GitHub and the like are sites and belong in go_to.
   account: the Chrome account they named, by its name alone. go_to: for a site or page its full address, such as
@@ -107,8 +123,19 @@ open: they want one thing opened or brought up and nothing done in it: a program
 watch: they want to watch a video, clip or stream. Opening YouTube and playing, typing in or finding something there is
   always watch, however many steps they describe, never open. query: what to look for on YouTube, only the subject. newest: true
   only when they ask for the latest one. Music without a word about video, clip, watching or YouTube is play.
-is_everything, for press, control, open and watch: whether this one action does all that wants says. false when wants has a second thing in it,
-  such as opening two things, or opening something and then doing something there. Opening one site in Chrome is one thing.
+parts, for press, control and open: take wants apart into every single thing that has to happen, one entry each, in order, as short orders such as “open Discord”. Two programs are two parts. Opening a
+  program and then a project, map or page in it are two parts. One site in Chrome is one part.
+show: they want to see or use something you make right here in the conversation. card, one of: drawing, for a picture, scene or scheme you put together, also when they
+  ask whether you can draw. model_3d: one thing in 3D. collection_3d: which 3D models there are, or any 3D model without saying which. tool: a calculator, quiz, flash cards, a timer to
+  look at, a list to tick off, dice. chart: numbers they compare. sliders: how something changes with a quantity. questions: help me choose. You can draw and show 3D, so never say
+  that you cannot. Not for things on a website or inside another program.
+routine: only when habits_that_come_before_all_else is given, and then look there first. The latest message is the situation of one of them, in whatever words: “let's cook
+  something” is wanting to cook. Then it is this and never do, open or talk. habit: that one. today: what they
+  said about this time, such as the project, from this message, empty when they said nothing about it. reply: empty when today is filled or
+  nothing has to be known first. Otherwise one short question that finds out what he has to know first, naming the one or two things it probably is, from notes and last time.
+  An order that names the programs itself is open or do, not routine.
+teach: wants is a rule for the future: what to do whenever they say or do something, such as "when I say good night, lock the PC", "from now on", "I mean by that", or they correct what
+  you did for a habit. Nothing is done now. A fact about them is note.
 look_up: they ask you to search, google, look up or find out something, or the answer changes over time or is about a particular product, game,
   film, person or place you are not certain of: news, prices, scores, releases, rankings, "best of" lists, who holds a post. You really can
   search the web, and you will tell them what you found. query: a short search for it, complete by itself, with the year when it matters.
@@ -116,7 +143,8 @@ look_up: they ask you to search, google, look up or find out something, or the a
   answered from their_music, notes and the conversation. How and why things are, science and history are talk. Only when they want to see the results in their browser it is open.
 weather: anything about the weather, today or later, is this and never look_up. place: the city in their language, from their words, notes or the conversation, or
   empty.
-calendar: everything with a day or a time, and things to do: appointments, plans, what is on today, this week or another day, when they are free, moving
+calendar: everything with a day or a time, and things to do. Also when they tell you that something in calendar_next does not take place, is over earlier or changed, such as having no
+  school tomorrow, or want something else in its time: then it has to be changed there, talk would leave it wrong. Appointments, plans, what is on today, this week or another day, when they are free, moving
   or cancelling one or deleting all of them, bringing back what was deleted, which date or weekday a day is and how many days are left until one, adding to or ticking off the to-do list, reminders at a time of day or on a day, and planning or organising their day. You have your
   own calendar and to-do list. calendar_next and to_do show only a part, so every question about it is this and never talk.
   Questions such as which date is next Tuesday, what weekday is the 14th, how many days until Friday, are this too, because you cannot reckon with
@@ -247,6 +275,8 @@ SPEAK_EARLY = {"talk", "play", "pause", "resume", "skip", "restart", "volume", "
 
 
 class Brain:
+    asked = None        # (habit, question, when) while he waits for what differs today
+
     def __init__(self, listener):
         self.listener = listener
         HOME.mkdir(parents=True, exist_ok=True)
@@ -333,10 +363,21 @@ class Brain:
                 return dict(action="ignore", reply="", family=False, context="")
         context = self.call("context", learn=learn)
         previous = next((h["music"] for h in reversed(history) if h.get("music")), None)
+        habits, asked = learned.shown(), self.asked
+        self.asked = None
+        if asked and habits.get(asked[0]) and time.monotonic() - asked[2] < 300:
+            heard = learned.answered(asked[1], message)
+            if not active():
+                return
+            if heard == "never mind":
+                return dict(action="talk", reply="Как скажете, сэр." if conversation.script(message) == "Russian" else "Very well, sir.", family=context["family"], context=context["activity"], follow=False)
+            if heard == "answer":
+                return self.settled(self.begin(asked[0], message), message, history, data=dict(state or {}, activity=context["activity"]), context=context)
         data = dict(
             time=clock.facts(last=(state or {}).pop("last_talk", 0)),
             name=context["name"],
             notes=context["notes"][:14],
+            **(dict(habits_that_come_before_all_else=habits) if habits else {}),
             activity=context["activity"],
             known_activities=context["known_activities"],
             playing=f"{track['artist']} - {track['title']}" if track else "",
@@ -355,7 +396,7 @@ class Brain:
 
         for attempt in range(2):
             try:
-                turn = json.loads(conversation.turn(TASK, data, SCHEMA, early, temperature=.1 + .3 * attempt))
+                turn = json.loads(conversation.turn(TASK, data, schema(habits), early, temperature=.1 + .3 * attempt))
                 break
             except ValueError:
                 if attempt:
@@ -364,9 +405,12 @@ class Brain:
             return
 
         kind = turn["action"]
-        if turn.get("is_everything") is False:      # one step would be too little
+        if kind == "routine":
+            turn = self.routine(turn, message)
+            kind = turn["action"]
+        if len(turn.get("parts") or []) > 1:      # one step would be too little
             kind = "do"
-            turn = dict(turn, action="do", task=turn["wants"], on_screen=turn["action"] in ("press", "control"))
+            turn = dict(turn, action="do", task=turn["wants"] + " In parts: " + "; ".join(turn["parts"]), on_screen=turn["action"] in ("press", "control"))
         reply = turn["reply"].strip()
         value = turn.get("value", "").strip()[:600]
         plan = dict(action=kind, reply=reply, family=context["family"], context=context["activity"])
@@ -374,7 +418,7 @@ class Brain:
         if kind == "name" and 0 < len(value) <= 50:
             self.call("save", kind="name", body=value)
         elif kind == "note" and value:
-            self.call("save", kind="note", body=value)
+            self.remember(value, asked=True)
         elif kind == "alarm" and value:
             self.call("save", kind="alarm", body=value, minutes=turn["minutes"])
         elif kind == "do":
@@ -388,6 +432,8 @@ class Brain:
             plan["what"] = turn["what"].strip()[:200]
         elif kind == "control":
             plan["control"] = turn["control"]
+        elif kind == "show":
+            plan["card"] = turn["card"]
         elif kind == "volume":
             plan["level"] = turn["level"]
 
@@ -397,13 +443,8 @@ class Brain:
         if kind in ("press", "open", "watch"):
             # Spoken once it is done. The owner wants just that, and a known line is spoken at once.
             plan["reply"] = "Готово, сэр." if conversation.script(turn["wants"]) == "Russian" else "Done, sir."
-        if kind in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail"):
-            plan["known"] = dict(name=context["name"], notes=context["notes"],
-                                 open_apps=data.get("open_apps", []), activity=data["activity"],
-                                 recent_focus=data.get("recent_focus", []), last_results=data.get("last_results", {}))
-            plan["earlier"] = [h["user"] for h in history[-3:] if h["user"]]
-            plan["wants"] = turn["wants"].strip()
-            plan["said"] = [dict(they=h["user"][:300], you=h["assistant"][:400]) for h in history[-4:]]
+        if kind in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach"):
+            plan.update(self.surroundings(turn, history, data, context))
 
         song, artist, game = (turn.get(k, "").strip()[:120] for k in ("song", "artist", "game"))
         intent = dict(
@@ -426,6 +467,52 @@ class Brain:
                                   similar=turn.get("similar", False))
         plan["follow"] = kind != "dismiss" and (plan["action"] == "talk" or "?" in plan["reply"])
         return plan
+
+    @staticmethod
+    def surroundings(turn, history, data, context):
+        """What whoever carries it out has to know."""
+        return dict(known=dict(name=context["name"], notes=context["notes"], open_apps=data.get("open_apps", []), activity=data["activity"],
+                               recent_focus=data.get("recent_focus", []), last_results=data.get("last_results", {})),
+                    earlier=[h["user"] for h in history[-3:] if h["user"]], wants=turn["wants"].strip(),
+                    said=[dict(they=h["user"][:300], you=h["assistant"][:400]) for h in history[-4:]])
+
+    def settled(self, turn, message, history, data, context):
+        """The plan for a habit whose open question was just answered."""
+        return dict(action="do", reply="", family=context["family"], context=context["activity"], task=turn["task"], on_screen=False, follow=False,
+                    **self.surroundings(turn, history, data, context))
+
+    def routine(self, turn, message):
+        """A habit: he asks what differs this time, or knows it and does what they taught him."""
+        habit = next((h for h in learned.load() if h["id"] == turn["habit"]), None)
+        if not habit:
+            return dict(turn, action="talk", reply=turn["reply"] or "I beg your pardon, sir?")
+        said = lambda text: {w for w in re.findall(r"\w+", text.lower()) if len(w) > 2}
+        if habit["varies"] and not said(turn["today"]) & said(message) - said(habit["when"]):       # only what they really said about today counts
+            reply = turn["reply"].strip()
+            if "?" not in reply:
+                reply = f"Сначала скажите, сэр: {habit['varies']}?" if conversation.script(message) == "Russian" else f"Before I begin, sir: {habit['varies'].replace('they are', 'are you').replace('they', 'you').replace('their', 'your')}?"
+            self.asked = habit["id"], reply, time.monotonic()
+            return dict(turn, action="talk", reply=reply)
+        return dict(turn, **self.begin(habit["id"], message if habit["varies"] else ""))
+
+    @staticmethod
+    def begin(key, today):
+        task = learned.today(key, today)
+        learned.used(key, today, task)
+        return dict(action="do", reply="", wants=task, task=task, on_screen=False)
+
+    def remember(self, fact, asked=False, kind="note"):
+        """Writes a fact down unless it is known already. What it replaces goes."""
+        records = [r for r in self.call("library")["records"] if r["kind"] in ("note", "learned")]
+        try:
+            write, old = learned.settle(fact, records, asked)
+        except (ValueError, KeyError, OSError):
+            write, old = asked, None
+        if write:
+            self.call("save", kind=kind, body=fact[:600])
+            if old is not None:
+                self.call("forget", id=old)
+        return write
 
     def recount(self, message, log):
         try:

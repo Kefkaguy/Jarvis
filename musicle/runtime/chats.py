@@ -15,6 +15,7 @@ import time
 import uuid
 import clock
 import conversation
+import learned
 import localai
 from assets import HOME
 from speeds import speeds
@@ -64,10 +65,12 @@ search: they ask something, about is world, and a good answer needs the web, whi
   A remark that only mentions such a thing asks for no search, and neither does what never changes, such as a capital, a formula or history.
 deed: they order something done outside this conversation: opening, closing, playing or controlling music, pressing, typing, files, reminders,
   volume, the PC, or showing something in their browser. Always this when they say by which name to call them, or ask
-  Jarvis to remember or note something, because it has to be written down. The weather, and what they did, used or heard earlier today or on another day, are
-  also this, because Jarvis has his own instruments and diary for them. So is everything about their calendar, appointments, day plans, free time,
-  to-do list and reminders, and everything about their mail, including yes to a draft that waits. Jarvis keeps all of that himself.
+  Jarvis to remember or note something, because it has to be written down. Also when they teach him what to do in future whenever they say or do something, and when they say
+  themselves that they do now what one of his habits is about, or answer what he asked about it. A question about what they are doing is not that. The weather, and what they did, used or heard earlier today or yesterday, are
+  also this, because Jarvis has his own instruments and diary for them. So is everything about their mail, including yes to a draft that waits. Jarvis keeps all of that himself.
   Building something to use or look at here, such as a calculator, a quiz, dice, a pomodoro timer or a packing list to tick off, happens inside the conversation and is no deed but answer.
+calendar: their days: what their plans are, making or changing a day plan, planning their day or week, appointments, free time, something that does not take place, the to-do list and
+  reminders. Jarvis keeps the real ones, so this is never answer.
 screen: it is about what is on their screen right now, and seeing it would help: "what is this error", "what do I do here", "do you see this". Always this for "what am I doing right now" or "wyd, what am i doing rn".
 answer: everything else: making a small tool, a game, a chart, a drawing or a 3D model right here, talk, feelings, opinions, sums, explaining, writing, code, work on a text or picture they gave, asking back about what
   Jarvis just said, what any schoolbook holds, such as capitals, planets, how to boil an egg, and the date, the time or how long until a day, which time already tells. Always this when they_attached files, or when they go on about a picture or file attached earlier, unless they ask for a search. Telling Jarvis something else about themselves asks for nothing and is this too.
@@ -76,7 +79,7 @@ queries: for search one to three short web searches that look for different thin
 """ + cards.WHEN
 ROUTED = dict(type="object", additionalProperties=False, required=["request", "about", "about_picture", "kind", "queries", "show"], properties=dict(
     about=dict(type="string", enum=["jarvis", "their name", "them", "talk", "time", "world"]),
-    request=dict(type="string", minLength=8, maxLength=300), about_picture=dict(type="boolean"), kind=dict(type="string", enum=["answer", "search", "deed", "screen"]),
+    request=dict(type="string", minLength=8, maxLength=300), about_picture=dict(type="boolean"), kind=dict(type="string", enum=["answer", "search", "calendar", "deed", "screen"]),
     queries=dict(type="array", maxItems=3, items=dict(type="string", maxLength=90)), show=dict(type="string", enum=cards.KINDS)))
 
 FIRST = dict(questions="Preparing questions", model_3d="Looking for a 3D model", tool="Building it", drawing="Drawing",
@@ -412,13 +415,16 @@ class Chats:
         before = [(r, (clock.gap(rows[n + 2][3], at) if n + 2 < len(rows) else "") + b + "".join(f" [attached the {f['kind']} {f['name']}]" for f in json.loads(files)))
                   for n, (r, b, files, at) in enumerate(rows[1:])]
         files = [f["name"] for f in json.loads(self.rows("select files from messages where chat=? and role='user' order by rowid desc limit 1", chat)[0][0])]
-        data = dict(time=clock.facts(last=rows[1][3] if len(rows) > 1 else 0), **(dict(they_attached=files) if files else {}), conversation=[
+        habits = [h["when"] for h in learned.load()]
+        data = dict(time=clock.facts(last=rows[1][3] if len(rows) > 1 else 0), **(dict(habits=habits) if habits else {}), **(dict(they_attached=files) if files else {}), conversation=[
             dict(who="they" if r == "user" else "Jarvis", said=b[:420]) for r, b in reversed(before)], message=text[:1500])
         try:
             way = json.loads(conversation.turn(ROUTE, data, ROUTED, max_tokens=190, temperature=0, slot=1))
         except (ValueError, KeyError):
             return dict(kind="answer", request=text, queries=[])
-        if way["request"].strip(" .").lower() in ("answer", "search", "deed", "screen"):      # it named the kind instead of the wish
+        if way["kind"] == "calendar":       # its own choice for the model, the same way for him
+            way.update(kind="deed", show="none", queries=[])
+        if way["request"].strip(" .").lower() in ("answer", "search", "calendar", "deed", "screen"):      # it named the kind instead of the wish
             way["request"] = way["queries"][0] if way["queries"] else text
         if conversation.script(way["request"]) != conversation.script(text):       # it slipped into the other language, and the answer would follow
             way["request"] = text
@@ -434,6 +440,22 @@ class Chats:
         if way["kind"] == "search" and not way["queries"]:
             way["queries"] = [way["request"][:90]]
         return way
+
+    def made(self, kind, request):
+        """A card for something said aloud: the card itself, and one sentence to speak."""
+        card = cards.make(kind, request)
+        if kind == "model_3d" and not card:       # nothing in particular, or nothing he has: then they may choose
+            kind, card = "collection_3d", cards.make("collection_3d", request)
+        note = CARDED.get(kind, "It appears in the conversation now. Lead to it in one short sentence.").format((card.get("title") or card.get("name", "")) if card else "") if card else (
+            FAILED.get(kind) or "That did not work this time. Say so in one short sentence.")
+        try:
+            reply = conversation.infer("You are Jarvis, a composed British butler with dry wit. Speak one short sentence of at most 22 words to the person who asked for request, in their "
+                                       "language. Call them sir, or сэр in Russian. " + note, dict(request=request), dict(reply=dict(type="string", maxLength=200)))["reply"].strip()
+        except (ValueError, KeyError):
+            reply = ""
+        russian = conversation.script(request) == "Russian"
+        return dict(reply=reply or (("Прошу, сэр." if russian else "There you are, sir.") if card else ("Не получилось, сэр." if russian else "That did not work, sir.")),
+                    card=card, follow=kind in ("questions", "collection_3d"), music=None, did=f"showed them a card ({kind}) for: {request[:120]}" if card else f"could not make a {kind}")
 
     def theirs(self, request):
         """Whether a list is wanted that Jarvis really keeps. An invented one would be a lie."""

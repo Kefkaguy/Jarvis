@@ -3,7 +3,6 @@
 import json, re, time, threading
 from urllib.parse import urlsplit, urljoin, parse_qs
 import requests
-from bs4 import BeautifulSoup
 from library import db
 
 SHORT = {"spotify.link", "spotify.app.link", "spoti.fi"}
@@ -101,6 +100,7 @@ def fetch(link):
     )
     if r.status_code != 200:
         raise ValueError("Playlist unavailable. Check sharing or import an export.")
+    from bs4 import BeautifulSoup       # only for a Spotify link, so nobody waits for it at the start
     node = BeautifulSoup(r.content, "html.parser").find(id="__NEXT_DATA__")
     if not node:
         raise ValueError("Spotify did not expose the playlist. Try a file export.")

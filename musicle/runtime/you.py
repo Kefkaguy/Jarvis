@@ -5,10 +5,12 @@ same questions can be opened again, and then what came from the old answers is r
 """
 from datetime import date, timedelta
 from pathlib import Path
+import base64
 import json
 import re
+import zipfile
 from assets import HOME
-from rpc import method
+from rpc import Problem, method
 
 FILE = HOME / "about-you.json"
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -142,20 +144,15 @@ def real(year, month, day):
 
 
 class Meeting:
-    """What the questions and their 3D models need, in the setup as well as in the app. self.w is the window."""
-
-    @method(window=True)
-    def scene(self):
-        """The viewer is large, so the page gets it with the first model."""
-        if not getattr(self, "viewer", False):
-            self.w.view.page().runJavaScript((Path(__file__).parent / "ui/scene.js").read_text(encoding="utf8"))
-            self.viewer = True
-        return True
+    """What the questions and their particles need, in the setup as well as in the app. self.w is the window."""
 
     @method
-    def model3d(self, id):
-        import models3d
-        return models3d.load(id)
+    def shape(self, id):
+        """The cloud of points that the particles take for one thing."""
+        with zipfile.ZipFile(Path(__file__).with_name("shapes.zip")) as z:
+            if id not in z.namelist():
+                raise Problem("There is no such shape.")
+            return base64.b64encode(z.read(id)).decode()
 
     @method
     def you(self):

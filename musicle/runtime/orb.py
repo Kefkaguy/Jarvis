@@ -73,14 +73,20 @@ class Surface(QObject):
             return "asleep"
         return "idle"
 
+    def pace(self, pause):
+        """Twenty looks a second are only needed while his voice or theirs moves the core."""
+        if self.timer.interval() != pause:
+            self.timer.setInterval(pause)
+
     def sync(self):
         a = self.app
         if a.isMinimized() or not self.view.isVisible():
             if self.previous is not None and not self.previous.get("suspended"):
                 self.previous["suspended"] = True
                 self.state.emit(json.dumps(self.previous))
-            return
+            return self.pace(300)
         phase = self.phase()
+        self.pace(50 if phase in ("listening", "speaking") else 110)
         busy = a.status.rstrip("…") if a.waiting or a.transcribing or a.status.startswith("●") else ""
         if a.thread in a.chats.running:
             busy = a.step or "Thinking"
@@ -93,7 +99,7 @@ class Surface(QObject):
         data = dict(title=title, line=a.answer, thread=a.thread_now(), wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
                     ready=bool(a.api), suspended=False, model=a.model_name, chatOn=a.model_on, task=a.status if phase == "acting" else "",
                     track=a.curr["title"] if a.curr else "", artist=a.curr["artist"] if a.curr else "",
-                    position=a.position, duration=a.duration, volume=a.level, play=a.play_label, saved=a.saved, video=a.video.isVisible(),
+                    position=int(a.position or 0), duration=a.duration, volume=a.level, play=a.play_label, saved=a.saved, video=a.video.isVisible(),
                     count=len(a.queue), status=a.status, loading=a.loading, timing=a.timing, context=a.activity if a.enabled("tracking") else "")
         if data != self.previous:
             self.previous = data

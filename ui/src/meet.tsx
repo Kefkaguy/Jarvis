@@ -1,9 +1,9 @@
-// Getting to know each other: one question at a time, with something in 3D beside it that follows the answer.
+// Getting to know each other: one question at a time. Beside it particles take the shape of what the answer is about.
 // Asked in the setup before anything is installed, and in the app whenever the owner opens it again.
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { call } from './bridge'
-import { Stage } from './stage'
+import { Morph } from './morph'
 import { Button, complain, IconButton } from './ui'
 
 type A = Record<string, any>
@@ -62,7 +62,7 @@ export function Meet({ onDone, first }: { onDone: (kept: boolean) => void; first
   const finish = () => { wait(true); call('app.you_keep', { answers: a, done: true, dropped: gone }).then(() => onDone(true)).catch(p => { complain(p); wait(false) }) }
   const later = () => call('app.you_later').catch(() => { }).then(() => onDone(false))
   const model = end ? 'solar-system' : q.model(a), kept = read?.filter(f => !gone.includes(f.id)) ?? []
-  return <div class="meet"><div class="m-show"><Stage key={model} id={model} still /></div>
+  return <div class="meet"><div class="m-show"><Morph id={model} /></div>
     <form ref={form} class="m-talk" onSubmit={e => { e.preventDefault(); end ? finish() : next() }}>
       <div class="row m-far"><div class="m-line" role="progressbar" aria-valuemin={0} aria-valuemax={asks.length} aria-valuenow={at}><i style={{ width: 100 * at / asks.length + '%' }} /></div><small class="mono">{end ? '' : `${at + 1} / ${asks.length}`}</small></div>
       <div key={at} class="m-ask"><h1 class="enter">{end ? kept.length ? 'Did I get that right?' : 'Then we talk later.' : q.title(a)}</h1><p class="enter" style="--i:1">{end ? kept.length ? 'This is what I will remember. Take out what I should not keep.' : 'You can answer these questions at any time on the Memory page.' : q.about(a)}</p>
@@ -70,4 +70,3 @@ export function Meet({ onDone, first }: { onDone: (kept: boolean) => void; first
       <div class="m-acts">{at > 0 && <Button kind="plain" big onClick={() => { tell(null); go(at - 1) }}>Back</Button>}<Button kind="main" big type="submit" busy={busy}>{end ? first ? 'Continue' : 'Remember this' : 'Continue'}</Button>{!end && <Button kind="plain" onClick={skip}>Skip this one</Button>}<span class="grow" />{!end && <Button kind="plain" onClick={later}>{first ? 'Skip all' : 'Not now'}</Button>}</div>
     </form></div>
 }
-export const MODELS = [...ASKS.map(q => q.model({})), ...[DOES.map(d => d[2]), FOOD.map(f => f[1]), LIKES.map(l => l[1]), MUSIC.map(m => m[1])].flat()]

@@ -117,3 +117,12 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 - AMD and Intel graphics, PCs without a graphics card, Windows 10.
 - Switching to other language models than Qwen3.5 9B in daily use.
 - Spotify and YouTube account connections.
+
+## 4.2
+
+| What | Result |
+|---|---|
+| The owner's sentences about coding, in the real app | taught, asked each time, game opens Claude and Roblox Studio, website only Claude |
+| Calendar sentences about a day that is different | 9 of 9 |
+| Facts worth keeping | 9 of 10, ten old entries tidied to two |
+| One processor core with the window open | command page 46 to 27 percent, other pages 42 to 6, hidden 2 |

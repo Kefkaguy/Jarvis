@@ -71,7 +71,7 @@ def latin(text):
     return "".join(LATIN.get(c, c) for c in text.lower())
 
 
-def sounds_like(text):
+def sounds_like(text, least=.7):
     """Installed programs whose names sound like words that were said, in either alphabet."""
     words = re.findall(r"[a-z0-9]+", latin(text))
     said = {"".join(words[i:i + n]) for n in (1, 2, 3) for i in range(len(words) - n + 1)}
@@ -80,9 +80,14 @@ def sounds_like(text):
         whole = "".join(re.findall(r"[a-z0-9]+", name.lower()))
         score = max((SequenceMatcher(None, w, whole).ratio() for w in said
                      if len(w) > 3 and abs(len(w) - len(whole)) < 4), default=0)
-        if score >= .7:
+        if score >= least:
             found.append((score, name))
     return [name for _, name in sorted(found, reverse=True)[:4]]
+
+
+def named_in(text):
+    """Installed programs that were really named, give or take a letter."""
+    return sounds_like(text, .88)
 
 
 def windows():

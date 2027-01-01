@@ -33,6 +33,7 @@ import localai
 import look
 import mail
 import models3d
+from rpc import Problem
 import research
 import rpc
 import taste
@@ -715,6 +716,129 @@ class AboutYou(unittest.TestCase):
         import you
         self.assertEqual(you.about(dict(birthday=dict(day=31, month=2), days="work", when=dict(days=[], start="25:00", end="x"), meals="", wake="7", likes=["", " "], style="rude")), [dict(id="days", text="They work.", event=None)])
         self.assertEqual(you.second_person("They work for themselves. People that matter to them: Anna."), "You work for yourself. People that matter to you: Anna.")
+
+
+class Learned(unittest.TestCase):
+    """Habits and facts. The model is played by fixed answers, what is checked is what becomes of them."""
+
+    def setUp(self):
+        import learned
+        self.learned = learned
+        self.folder = Path(tempfile.mkdtemp())
+        self.patches = [patch.object(learned, "FILE", self.folder / "habits.json"), patch.object(learned.conversation, "turn", self.turn)]
+        [p.start() for p in self.patches]
+        self.answers, self.asked = [], []
+
+    def tearDown(self):
+        [p.stop() for p in self.patches]
+
+    def turn(self, task, data, schema, **more):
+        self.asked.append((task, data))
+        return json.dumps(self.answers.pop(0))
+
+    def rule(self, when, opens=(), besides="", added=False, ask="", never=False):
+        return dict(when=when, opens=list(opens), besides=besides, added=added, ask=ask, never=never)
+
+    def test_a_habit_asks_and_fits_the_day(self):
+        L = self.learned
+        self.answers = [self.rule("they want to code", ["Claude", "Roblox Studio"]), dict(always_same=False, varies="which project it is today")]
+        h = L.teach("when I say I want to code open Claude and Roblox Studio", (), ["Claude", "Roblox Studio"])
+        self.assertEqual((h["does"], h["varies"], h["fresh"]), ("Open Claude and Roblox Studio.", "which project it is today", True))
+        self.assertEqual(L.confirm(h), "Noted, sir. When you want to code, I open Claude and Roblox Studio. I shall ask each time which project it is today.")
+        self.answers = [self.rule("they want to code a website", ["VS Code"], added=True), dict(h1="kind")]
+        h = L.teach("for a website VS Code too", (), ["VS Code"])
+        self.assertEqual((len(L.load()), h["fresh"], h["opens"], h["varies"]), (1, False, ["Claude", "Roblox Studio"], "which project it is today"))
+        self.answers = [dict(belongs={"Claude": True, "Roblox Studio": False}, cases=dict(c1=True))]
+        self.assertEqual(L.today("h1", "a website"), "Open Claude and VS Code.")
+        self.answers = [dict(belongs={"Claude": True, "Roblox Studio": True}, cases=dict(c1=False))]
+        self.assertEqual(L.today("h1", "my game"), "Open Claude and Roblox Studio.")
+
+    def test_habits_do_not_eat_each_other(self):
+        L = self.learned
+        self.answers = [self.rule("they want to code", ["Claude"], never=True)]
+        L.teach("x", (), ["Claude"])
+        self.answers = [self.rule("they say good night", besides="lock the PC"), dict(h1="other"), dict(always_same=True, varies="what they cook today")]
+        h = L.teach("y")
+        self.assertEqual(([r["id"] for r in L.load()], h["varies"]), (["h1", "h2"], ""))
+        self.answers = [self.rule("they want to code", ["VS Code"]), dict(h1="same", h2="other")]
+        L.teach("no, open VS Code instead", (), ["VS Code"])
+        self.assertEqual([r["opens"] for r in L.load()], [["VS Code"], []])
+        self.answers = [self.rule("they want to dance"), dict(h1="other", h2="other")]
+        with self.assertRaises(Problem):        # a rule without a deed is none
+            L.teach("z")
+        L.drop("h1")
+        L.change("h2", "they say good night", "Dim the screen.", "")
+        self.assertEqual([L.order(r) for r in L.load()], ["Dim the screen."])
+
+    def test_facts_are_kept_once(self):
+        L = self.learned
+        rows = [dict(id=7, kind="note", body="They get up around 10:00."), dict(id=8, kind="learned", body="They go to school.")]
+        for answer, fact, want in ((dict(lasting=False, relation="new", number=0), "They want tea now.", (False, None)), (dict(lasting=True, relation="known", number=2), "They attend school.", (False, None)),
+                                   (dict(lasting=True, relation="replaces", number=1), "They get up around 8:00.", (True, 7)), (dict(lasting=True, relation="replaces", number=2), "They go to school.", (False, None)),
+                                   (dict(lasting=True, relation="new", number=2), "They have a cat called Luna.", (True, None))):
+            self.answers = [answer]
+            self.assertEqual(L.settle(fact, rows), want, fact)
+        self.answers = [dict(lasting=False, relation="new", number=0)]
+        self.assertEqual(L.tidy(rows), [8])
+
+
+class OneDayIsDifferent(unittest.TestCase):
+    """What repeats stays, when only one day of it changes."""
+
+    def setUp(self):
+        self.patch = patch.object(agenda, "DB", Path(tempfile.mkdtemp()) / "calendar.sqlite")
+        self.patch.start()
+        self.book = agenda.Agenda()
+        self.now = datetime(2026, 12, 31, 15, 0)        # a Thursday
+        self.key = self.book.save("School", "2026-12-31", 420, 360, repeat="weekdays", remind=25)
+        self.events = {f"e{self.key}": self.book.between(date(2026, 12, 31), date(2026, 12, 31))[0]}
+        self.words = agenda.Words(False, self.now)
+
+    def tearDown(self):
+        self.book.db.close()
+        self.patch.stop()
+
+    def day(self, day, words="tomorrow", number=0, month=0):
+        return dict(words=words, day=day, number=number, month=month, of_next_week=False)
+
+    def on(self, day):
+        return [(e["title"], e["start"]) for e in self.book.between(date.fromisoformat(day), date.fromisoformat(day))]
+
+    def test_no_school_tomorrow(self):
+        self.book.step(dict(op="remove", id=f"e{self.key}", day=self.day("tomorrow"), for_good=False), self.events, {}, self.words, (), "")
+        self.assertEqual([self.on(d) for d in ("2026-12-31", "2027-01-01", "2027-01-04")], [[("School", 420)], [], [("School", 420)]])
+        self.assertEqual((self.book.freed["on"], self.book.freed["start"], self.book.freed["minutes"]), ("2027-01-01", 420, 360))
+
+    def test_a_named_day_never_costs_the_series(self):
+        self.book.step(dict(op="remove", id=f"e{self.key}", day=self.day("tomorrow"), for_good=True), self.events, {}, self.words, (), "")
+        self.assertEqual([self.on(d) for d in ("2027-01-01", "2027-01-04")], [[], [("School", 420)]])
+        self.book.step(dict(op="remove", id=f"e{self.key}", day=self.day("tomorrow"), for_good=False), self.events, {}, self.words, (), "")       # said twice
+        self.assertEqual([self.on(d) for d in ("2026-12-31", "2027-01-04")], [[("School", 420)], [("School", 420)]])
+        self.book.step(dict(op="remove", id=f"e{self.key}", day=self.day("not_said", ""), for_good=True), self.events, {}, self.words, (), "")
+        self.assertEqual(self.on("2027-01-04"), [])
+
+    def test_later_tomorrow(self):
+        self.book.step(dict(op="change", id=f"e{self.key}", title="", day=self.day("tomorrow"), time="09:00", minutes=0, only_once=True), self.events, {}, self.words, (), "")
+        self.assertEqual([self.on(d) for d in ("2027-01-01", "2027-01-04")], [[("School", 540)], [("School", 420)]])
+
+    def test_a_whole_month(self):
+        self.assertEqual(agenda.stretch(self.day("whole_month", "January", 0, 1), self.now), (date(2027, 1, 1), date(2027, 1, 31)))
+        self.assertEqual(agenda.stretch(self.day("date", "january", 1, 1), self.now), (date(2027, 1, 1), date(2027, 1, 31)))
+        self.assertEqual(agenda.stretch(self.day("date", "the 5th of January", 5, 1), self.now), (date(2027, 1, 5), date(2027, 1, 5)))
+        self.assertEqual(agenda.stretch(self.day("this_month", "this month"), self.now), (date(2026, 12, 31), date(2026, 12, 31)))
+
+
+class Shapes(unittest.TestCase):
+    def test_every_question_has_its_cloud(self):
+        import base64
+        import you
+        page = (Path(you.__file__).parents[2] / "ui/src/meet.tsx").read_text(encoding="utf8")
+        wanted = {w for w in re.findall(r"'([a-z0-9]+(?:-[a-z0-9]+)*)'", page) if w in models3d.catalogue()}
+        with zipfile.ZipFile(Path(you.__file__).with_name("shapes.zip")) as z:
+            self.assertEqual(wanted - set(z.namelist()), set())
+        self.assertEqual(len(base64.b64decode(you.Meeting().shape("fox"))), 12000 * 7)
+        with self.assertRaises(Problem):
+            you.Meeting().shape("../you.py")
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ from chats import Chats
 from agenda import Agenda
 from mail import Mail
 from live import Live
+import learned
+import pc
 import you
 from desk import Desk
 from listener import Listener, name_in, only_name, request_in
@@ -100,7 +102,7 @@ class App(QMainWindow):
         self.steps = []
         self.telling = None         # the turn that is being written into a conversation
         self.taste, self.tasting, self.tasted = "", False, (0, 0)
-        self.taste_facts, self.erasing = None, 0.
+        self.taste_facts, self.erasing, self.tidied = None, 0., time.monotonic() - 1500
         self.read_out, self.step, self.typed_at, self.started = "", "", 0., time.monotonic()
         self.family_ids = None
         self.listened = 0
@@ -265,8 +267,8 @@ class App(QMainWindow):
 
     def noticed(self, fact):
         """Something lasting he learned from what was said."""
-        self.brain.call("save", kind="learned", body=fact[:300])
-        self.signal.emit(self.surface.update)
+        if self.brain.remember(fact[:300], kind="learned"):
+            self.signal.emit(self.surface.update)
 
     def deed(self, text, chat):
         """Something typed in a conversation that asks for more than words."""
@@ -467,6 +469,7 @@ class App(QMainWindow):
     def forget_all(self):
         self.brain.call("clear")
         you.FILE.unlink(missing_ok=True)
+        learned.FILE.unlink(missing_ok=True)
         lib.clear_learning(self.listener)
         self.new_thread()
         self.sight.forget()
@@ -519,6 +522,7 @@ class App(QMainWindow):
             task(self.scan_apps)
             self.study_music()
             self.keep_diary()
+            self.tidy_memory()
             task(models3d.tidy)
         opts = {key: self.enabled(key) for key in ("learn", "tracking", "projects", "reminders")}
         result = self.brain.call("tick", **opts, minutes=self.prefs.value("brain/minutes", 60, type=int))
@@ -578,6 +582,23 @@ class App(QMainWindow):
                 self.tasting = False
                 self.view.bridge.emit("taste", dict(done=self.tasted[0], whole=self.tasted[1], rest=True))
         task(study)
+
+    def tidy_memory(self):
+        """Now and then he goes through what he picked up himself and throws out what was only true that day or stands there twice."""
+        if not self.at_rest() or time.monotonic() - self.tidied < 1800:
+            return
+        self.tidied = time.monotonic()
+
+        def tidy():
+            records = self.brain.call("library")["records"]
+            newest = max([r["id"] for r in records if r["kind"] == "learned"], default=0)
+            if newest <= self.prefs.value("brain/tidied", 0, type=int):
+                return
+            for id in learned.tidy(records):
+                self.brain.call("forget", id=id)
+            self.prefs.setValue("brain/tidied", newest)
+            self.signal.emit(self.surface.update)
+        self.job(tidy, lambda _: None, lambda _: None)
 
     def keep_diary(self):
         """Every few hours one sentence about what is on the screen. The picture itself is never kept."""
@@ -714,15 +735,15 @@ class App(QMainWindow):
         self.activity = plan["context"]
         self.context = ("Family   /   " if plan["family"] else "") + (plan["context"] or "Local assistant")
         action = plan["action"]
-        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail")
+        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach")
         self.searching = self.waiting
         self.acting = self.waiting
         self.status = "Finding a match…" if action == "search" else "Working on it…" if self.waiting else "Jarvis"
-        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail") and self.said != (turn, plan["reply"]):
+        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach") and self.said != (turn, plan["reply"]):
             self.say(plan["reply"], turn)
         if action == "search":
             self.told_chat(turn, "", music=dict(query=plan["topic"], **plan["direct"]))
-        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail"):
+        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach"):
             self.carry_out(plan, turn, text)
         elif action == "control":
             def used(outcome):
@@ -999,11 +1020,18 @@ class App(QMainWindow):
                 elif kind == "mail":
                     show("Looking at your mail")
                     done = dict(self.mail.handle(self.meant(text, plan), plan["said"], conversation.script(plan["wants"]), show), music=None)
+                elif kind == "show":
+                    show("Making it")
+                    done = self.chats.made(plan["card"], plan["wants"])
+                elif kind == "teach":
+                    show("Writing that down")
+                    habit = learned.teach(self.meant(text, plan), plan["said"], pc.named_in(text))
+                    done = dict(reply=learned.confirm(habit, conversation.script(plan["wants"]) == "Russian"), follow=False, music=None, did="learned a habit: " + habit["when"] + ": " + habit["does"])
                 elif kind == "weather":
                     show("Checking the weather")
                     done = self.agent.weather_now(plan["place"], text)
             except Exception as problem:     # the longer way can still get there
-                if kind in ("calendar", "mail"):
+                if kind in ("calendar", "mail", "show", "teach"):
                     reason = getattr(problem, "message", "")
                     if not reason:
                         logging.getLogger("jarvis").warning("%s", kind, exc_info=True)

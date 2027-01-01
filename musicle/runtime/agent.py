@@ -120,7 +120,7 @@ request decides what you do. If a step fails, try another way once, then finish 
 PARTS = """Somebody asked for something on their PC and the assistant wants to stop now. Take request apart into the separate things they wanted, in order:
 "open Chrome and open Instagram and search for cats" are three. For each say whether it is done, judged only from really_done and what front_window and
 items show now. still to do: nothing in really_done did it. tried and impossible: it was tried and failed, or needs the person, such as a login.
-A page that is open counts as opened. A question that about_to_say answers is done. Do not invent parts they did not ask for."""
+A page that is open counts as opened, and so does a project, map or document once it was pressed or the window or items show it. A question that about_to_say answers is done. Do not invent parts they did not ask for."""
 ASKED = """their_words is what a person just told their assistant, earlier is what they said before that. asked is true
 when they told it to do this, in any wording, or when it is plainly part of what they told it: {}."""
 MEANING = dict(send_message="send or post a message, comment or mail", delete_something="delete or remove something",
@@ -286,6 +286,11 @@ class Agent:
             agreed = kind = None
             if not active():
                 return None
+            what = tuple(str(step.get(k, "")).lower() for k in ("tool", "what", "name", "go_to", "text", "keys", "path", "query"))
+            job["round"] = [*job.get("round", []), what][-8:]
+            if step["tool"] in ("press", "open_app", "chrome", "type") and job["round"].count(what) > 2:      # going in circles never helps, and every press can do harm
+                return self.end(job, ("Готово, сэр." if job["language"] == "ru" else "Done, sir.") if job["worked"] and not self.missing(job, "") else
+                                ("Дальше я не продвигаюсь, сэр." if job["language"] == "ru" else "I am not getting any further there, sir."))
             if step["tool"] == "finish":
                 if not job["calls"] and not job["nudged"]:
                     # Words alone change nothing. Make sure it does not report work it never did.
@@ -346,10 +351,15 @@ class Agent:
         return self.end(job, self.think(job, tool("finish", reply=TEXT))["reply"])
 
     def left(self, job, reply):
-        """What is still missing from the request, or nothing. Asked before every ending, because it is easy to stop after the first part."""
+        """Asked before every ending, because it is easy to stop after the first part."""
         if job.get("checks", 0) >= 3 or not job["calls"]:
             return ""
         job["checks"] = job.get("checks", 0) + 1
+        missing = self.missing(job, reply)
+        return f"Not finished yet. Still to do: {'; '.join(missing)}. Go on with that now, look at the newest items. " if missing else ""
+
+    def missing(self, job, reply):
+        """The parts of the request that nothing has done yet."""
         front = screen.front()[1] if job["target"] else ""
         try:
             parts = json.loads(conversation.turn(PARTS, dict(request=job["task"], their_words=job["words"], really_done=job["done"][-14:], about_to_say=reply,
@@ -359,9 +369,8 @@ class Agent:
                         part=dict(type="string", minLength=2, maxLength=90), state=dict(type="string", enum=["done", "still to do", "tried and impossible"])))))),
                 max_tokens=260, temperature=0, slot=2))["parts"]
         except (ValueError, KeyError):
-            return ""
-        missing = [p["part"] for p in parts if p["state"] == "still to do"]
-        return f"Not finished yet. Still to do: {'; '.join(missing)}. Go on with that now, look at the newest items. " if missing else ""
+            return []
+        return [p["part"] for p in parts if p["state"] == "still to do"]
 
     def think(self, job, schema=STEP):
         for attempt in range(2):

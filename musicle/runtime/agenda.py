@@ -39,6 +39,7 @@ def hhmm(minutes):
 class Agenda:
     def __init__(self, changed=lambda: None, known=lambda: {}):
         self.changed, self.known = changed, known
+        self.freed = None       # the time of what was cancelled last
         self.lock = threading.RLock()
         self.db = sqlite3.connect(DB, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
@@ -272,7 +273,7 @@ class Agenda:
         return out
 
     @method
-    def plan(self, day, wishes="", said=()):
+    def plan(self, day, wishes="", said=(), window=None):
         """Lays a realistic day around the appointments. A new plan replaces the old one of that day."""
         day = day_of(day)
         now, known = datetime.now(), self.known()
@@ -282,22 +283,24 @@ class Agenda:
         begin, end = 9 * 60, 24 * 60 if late else 22 * 60 + 30
         if day == now.date():
             begin = max(7 * 60, (now.hour * 60 + now.minute + 14) // 15 * 15)
-        if end - begin < 45:
+        if window:      # only these hours, everything else of the day stays as it is
+            begin, end = max(window[0], begin if day == now.date() else 0), min(window[1], 1440)
+        if end - begin < (20 if window else 45):
             raise Problem("There is no time left today.", "Shall I plan tomorrow instead?")
         tasks = self.open_tasks()[:14]
         data = dict(day=f"{day:%A} {day.day} {day:%B %Y}", time=clock.facts(now), plan_from=hhmm(begin), plan_until="24:00" if end == 1440 else hhmm(end),
-                    appointments=[self.line(e, now) for e in appointments], free_time=[f"{hhmm(a)} to {hhmm(b)}" for a, b in self.free(day, begin, end, 15, False)],
+                    appointments=[self.line(e, now) for e in appointments], free_time=[f"{hhmm(a)} to {hhmm(b)}" for a, b in self.free(day, begin, end, 15, bool(window))],
                     to_do={str(t["id"]): f"{t['title']}, about {t['minutes']} min" + (f", due {t['due']}" if t["due"] else "") for t in tasks},
                     about_them=known.get("notes", [])[:14], busy_with=known.get("activity", ""), wishes=wishes, conversation=list(said)[-3:],
-                    old_plan=[self.line(e, now) for e in fixed if e["planned"]], language=conversation.script(wishes) if wishes else "English")
+                    old_plan=[] if window else [self.line(e, now) for e in fixed if e["planned"]], only_these_hours=bool(window), language=conversation.script(wishes) if wishes else "English")
         block = dict(type="object", additionalProperties=False, required=["start", "minutes", "title", "kind", "task"], properties=dict(
             start=dict(type="string", pattern="^([01][0-9]|2[0-3]):[0-5][05]$"), minutes=dict(type="integer", minimum=10, maximum=240), title=TEXT(60, 3),
             kind=dict(type="string", enum=KINDS[1:]), task=dict(type="integer", minimum=0)))
         got = json.loads(conversation.turn(PLAN, data, dict(type="object", additionalProperties=False, required=["begins", "blocks"], properties=dict(
-            begins=dict(type="string", pattern="^([01][0-9]|2[0-3]):[0-5][05]$"), blocks=dict(type="array", minItems=2, maxItems=11, items=block))), max_tokens=900, temperature=.2, slot=2))
+            begins=dict(type="string", pattern="^([01][0-9]|2[0-3]):[0-5][05]$"), blocks=dict(type="array", minItems=1 if window else 2, maxItems=max(2, min(5, (end - begin) // 45)) if window else 11, items=block))), max_tokens=900, temperature=.2, slot=2))
         begin, got = max(begin, minutes_of(got["begins"])), got["blocks"]
         about = [set(re.findall(r"\w{3,}", e["title"].lower())) for e in appointments]
-        ids, placed, taken = {t["id"] for t in tasks}, [], [(a, b) for a, b, _ in self.busy(day)]
+        ids, placed, taken = {t["id"] for t in tasks}, [], [(a, b) for a, b, _ in self.busy(day, bool(window))]
         for b in sorted(got, key=lambda b: b["start"]):
             said_twice = set(re.findall(r"\w{3,}", b["title"].lower()))
             if any(a and a <= said_twice for a in about):      # that is the appointment itself
@@ -309,7 +312,8 @@ class Agenda:
             placed.append(dict(b, start=at, task=b["task"] if b["task"] in ids else None))
         if not placed:
             raise Problem("There is no room left on that day.")
-        self.write("delete from events where planned=1 and day=?", day.isoformat())
+        if not window:
+            self.write("delete from events where planned=1 and day=?", day.isoformat())
         for b in placed:
             self.save(b["title"], day.isoformat(), b["start"], b["minutes"], kind=b["kind"], remind=0 if b["kind"] in ("break", "rest", "meal") else 5, planned=True, task=b["task"])
         return dict(day=day.isoformat(), blocks=[dict(title=b["title"], start=hhmm(b["start"]), minutes=b["minutes"], kind=b["kind"]) for b in sorted(placed, key=lambda b: b["start"])])
@@ -338,7 +342,12 @@ class Agenda:
         events, todo = {f"e{e['id']}": e for e in rows[:40]}, {f"t{t['id']}": t for t in tasks}
         data = dict(clock=f"{now:%H:%M}", events={k: self.line(e, now) + ("" if e["repeat"] == "none" else ", repeats " + e["repeat"]) for k, e in events.items()},
                     to_do={k: t["title"] for k, t in todo.items()}, conversation=list(said)[-3:], request=request)
+        if self.freed and time.monotonic() - self.freed["at"] > 600:
+            self.freed = None       # what fell free a while ago is no longer meant by "that time"
+        if self.freed:
+            data["fell_free_just_now"] = self.line(self.freed, now)
         steps = json.loads(conversation.turn(STEPS, data, step_schema(list(events), list(todo)), max_tokens=500, temperature=0, slot=1))["steps"]
+        steps = [s for n, s in enumerate(steps) if s not in steps[:n]]      # the same thing twice is a slip
         words = Words(language == "Russian", now)
         told, did = [], []
         for s in steps:
@@ -369,6 +378,13 @@ class Agenda:
         say = [] if "plan" not in ops else ["Сделай легче", "Начать на час позже", "Удали этот план"] if russian else ["Make it lighter", "Start an hour later", "Delete this plan"]
         return dict(type="calendar", first=first.isoformat(), last=min(last, first + timedelta(13)).isoformat(), title="", say=say)
 
+    def occurrence(self, e, d, now):
+        """The one that is meant of something that repeats: that of the day they named, otherwise the next."""
+        if e["repeat"] != "none" and d["day"] != "not_said":
+            first, last = stretch(d, now)
+            return next((o for o in self.between(first, last) if o["id"] == e["id"]), None)
+        return e
+
     def step(self, s, events, tasks, words, said, request):
         op, now = s["op"], words.now
         if op in ("change", "remove", "done") and s["id"] not in events and s["id"] not in tasks:
@@ -393,9 +409,14 @@ class Agenda:
                 due = date.fromisoformat(t["due"]) if t["due"] and s["day"]["day"] == "not_said" else None if s["day"]["day"] == "not_said" else which_day(s["day"], now)
                 self.task(s["title"] or t["title"], due and due.isoformat(), s["minutes"] or t["minutes"], t["id"])
                 return words.listed(s["title"] or t["title"], due), "changed on the to-do list: " + t["title"]
-            e = events[s["id"]]
+            e = self.occurrence(events[s["id"]], s["day"], now) or events[s["id"]]
             start = minutes_of(s["time"]) if s["time"] else e["start"]
             day = date.fromisoformat(e["on"]) if s["day"]["day"] == "not_said" else which_day(s["day"], now, start)
+            if e["repeat"] != "none" and (s["only_once"] or s["day"]["day"] != "not_said"):      # this one time it is different, the series stays
+                self.remove(e["id"], e["on"])
+                key = self.save(s["title"] or e["title"], day.isoformat(), start, s["minutes"] or e["minutes"], place=e["place"], notes=e["notes"], kind=e["kind"], remind=e["remind"])
+                after = dict(self.rows("select * from events where id=?", key)[0], on=day.isoformat())
+                return words.moved(after, []), f"moved {self.line(e, now)} to {self.line(after, now)}, only this time"
             self.save(s["title"] or e["title"], day.isoformat(), start, s["minutes"] or e["minutes"], id=e["id"], place=e["place"], notes=e["notes"], kind=e["kind"],
                       repeat=e["repeat"], remind=e["remind"] or (15 if start is not None else 0), task=e["task"])
             after = dict(self.rows("select * from events where id=?", e["id"])[0], on=day.isoformat())
@@ -405,9 +426,13 @@ class Agenda:
             if s["id"] in tasks:
                 self.drop_task(tasks[s["id"]]["id"])
                 return words.gone(tasks[s["id"]]["title"]), "removed from the list: " + tasks[s["id"]]["title"]
-            e = events[s["id"]]
-            once = e["repeat"] != "none" and s["only_once"]
+            e = self.occurrence(events[s["id"]], s["day"], now)
+            if not e:       # it does not take place that day anyway, and no other day may pay for it
+                return words.gone(events[s["id"]]["title"], stretch(s["day"], now)[0]), "was not on that day"
+            a_day = s["day"]["day"] not in ("not_said", "this_week", "next_week", "this_month", "next_month", "whole_month")
+            once = e["repeat"] != "none" and (a_day or not s["for_good"])       # whoever names a day means that day, never the whole series
             self.remove(e["id"], e["on"] if once else None)
+            self.freed = dict(title=e["title"], place="", on=e["on"], start=e["start"], minutes=e["minutes"], at=time.monotonic())
             return words.gone(e["title"], date.fromisoformat(e["on"]) if once or e["repeat"] == "none" else None), "removed: " + self.line(e, now)
         if op == "done":
             if s["id"] in events:
@@ -417,11 +442,10 @@ class Agenda:
             return words.finished(tasks[s["id"]]["title"], len(tasks) - 1), "done: " + tasks[s["id"]]["title"]
         if op == "clear":
             day, whole = s["day"]["day"], s["day"]["day"] == "not_said"
-            first = None if whole else which_day(s["day"], now)
-            last = first and first + timedelta(6 - first.weekday() if "week" in day else 0)
+            first, last = (None, None) if whole else stretch(s["day"], now)
             what = s["what"] if s["says_only"] or s["what"] == "to-do list" else "everything"
             n = self.clear(what, first, last)
-            return words.cleared(n, what, first, "week" in day), f"cleared {n} things: {what}, {first or 'all days'}. It can be brought back once"
+            return words.cleared(n, what, first, "week" in day, last if first and (last - first).days > 6 else None), f"cleared {n} things: {what}, {first or 'all days'}. It can be brought back once"
         if op == "undo":
             n = self.undo()
             return words.back(n), f"brought back {n} things"
@@ -429,9 +453,14 @@ class Agenda:
             return words.when(which_day(s["day"], now)), "told them the day"
         first = which_day(s["day"], now) if s["day"]["day"] != "not_said" else now.date()
         if op == "plan":
+            if s["only_the_time_that_fell_free"] and self.freed and self.freed["on"] == first.isoformat() and self.freed["start"] is not None:
+                out = self.plan(first.isoformat(), request, said, window=(self.freed["start"], self.freed["start"] + self.freed["minutes"]))
+                return words.instead(out["blocks"]), "put there " + out["day"] + ": " + ", ".join(b["start"] + " " + b["title"] for b in out["blocks"])
             out = self.plan(first.isoformat(), request, said)
             return words.planned(first, out["blocks"]), "planned " + out["day"] + ": " + ", ".join(b["start"] + " " + b["title"] for b in out["blocks"])
         last = first + timedelta(dict(day=0, week=6 - first.weekday() if s["day"]["day"] in ("not_said", "today", "this_week") else 6, month=30)["week" if "week" in s["day"]["day"] else s["length"] if s["day"]["day"] == "not_said" else "day"])
+        if s["day"]["day"] != "not_said" and (whole := stretch(s["day"], now))[1] - whole[0] > timedelta(6):
+            first, last = whole
         if s["length"] == "week" and s["day"]["day"] == "not_said" and last <= first:
             last = first + timedelta(6)
         if op == "free":
@@ -450,6 +479,8 @@ def which_day(d, now, start=None, part=""):
     if word == "not_said":
         passed = start is not None and start <= now.hour * 60 + now.minute and not (start < 720 and start + 720 > now.hour * 60 + now.minute and part != "morning")
         return today + timedelta(passed)
+    if word in ("this_month", "next_month", "whole_month"):
+        return stretch(d, now)[0]
     if word in ("today", "tomorrow", "this_week"):
         return today + timedelta(word == "tomorrow")
     if word == "day_after_tomorrow":
@@ -474,6 +505,20 @@ def which_day(d, now, start=None, part=""):
             if found >= today:
                 return found
     raise Problem("That date does not exist.")
+
+
+def stretch(d, now):
+    """(first, last) of the days that are meant: one day, the rest of a week or a whole month."""
+    word, today = d["day"], now.date()
+    if word == "date" and d["month"] and d["number"] < 2 and not re.search(r"\d", d["words"]) and len(d["words"].split()) < 3:       # only the month was named
+        word = "whole_month"
+    if word in ("this_month", "next_month", "whole_month"):
+        ahead = {"this_month": 0, "next_month": 1}.get(word, ((d["month"] or today.month) - today.month) % 12)
+        year, month = today.year + (today.month - 1 + ahead) // 12, (today.month - 1 + ahead) % 12 + 1
+        first = date(year, month, 1)
+        return max(first, today), date(year + month // 12, month % 12 + 1, 1) - timedelta(1)
+    first = which_day(d, now)
+    return first, first + timedelta(6 - first.weekday() if "week" in word else 0)
 
 
 class Words:
@@ -536,8 +581,8 @@ class Words:
         when = " " + self.day(day) if day else ""
         return f"Убрал, сэр: {title}{when}." if self.ru else f"{title[:1].upper() + title[1:]}{when} is off, sir."
 
-    def cleared(self, n, what, day, week):
-        when = "" if day is None else (" на этой неделе" if self.ru else " this week") if week else " " + self.day(day)
+    def cleared(self, n, what, day, week, until=None):
+        when = (f" до {until.day} {self.MONTHS[until.month - 1]}" if self.ru else f" until the end of {until:%B}") if until else "" if day is None else (" на этой неделе" if self.ru else " this week") if week else " " + self.day(day)
         if not n:
             return f"Там и так пусто, сэр{when}." if self.ru else f"There was nothing to delete{when}, sir."
         name = {"to-do list": ("Список дел пуст", "The to-do list is empty")}.get(what, ("Календарь очищен", "All clear"))
@@ -567,6 +612,12 @@ class Words:
         if first == last:
             what = self.join([self.item(e) for e in rows[:8]])
             return (f"{span[:1].upper() + span[1:]}, сэр: {what}." if self.ru else f"{span[:1].upper() + span[1:]}, sir: {what}.") + extra
+        if (last - first).days > 7:       # over a month nobody wants to hear the same thing twenty times
+            often, seen = {"daily": ("каждый день", "every day"), "weekdays": ("по будням", "on weekdays"), "weekly": ("каждую неделю", "every week")}, set()
+            again = [e for e in rows if e["repeat"] in often and not (e["id"] in seen or seen.add(e["id"]))]
+            rows = [e for e in rows if e["repeat"] not in often]
+            if again:
+                extra = " " + self.join([f"{self.item(e)} {often[e['repeat']][not self.ru]}" for e in again[:5]])[:400] + "." + extra
         by = {}
         for e in rows[:14]:
             by.setdefault(e["on"], []).append(self.item(e))
@@ -579,6 +630,12 @@ class Words:
         if self.ru:
             return f"План на {dict(сегодня='сегодня', завтра='завтра').get(self.day(day), 'этот день')} готов, сэр: {what}. Перерывы и еда тоже учтены. Что-нибудь поменять?"
         return f"{self.day(day)[:1].upper() + self.day(day)[1:]} is planned, sir: {what}, with meals and breaks in between. Shall I change anything?"
+
+    def instead(self, blocks):
+        what = self.join([f"{self.time(minutes_of(b['start']))} {b['title']}" for b in blocks[:4]])
+        if self.ru:
+            return f"Вместо этого, сэр: {what}."
+        return f"In its place, sir: {what}."
 
     def when(self, day):
         off, near = (day - self.now.date()).days, {0: "сегодня" if self.ru else "today", 1: "завтра" if self.ru else "tomorrow"}
@@ -606,20 +663,24 @@ understood: first say in one sentence what they want now, with the thing, the da
 conversation is only for understanding what "it" or "that" means, never do its requests again.
 day: words first, their own words for the day, copied from request, empty when they named none. Then day, which is exactly what words say, never computed: a weekday they name
   stays that weekday, today, tomorrow, day_after_tomorrow, in_days with number, this_week, next_week, or date with number for the
-  day of the month and month 1 to 12, 0 when they named no month. not_said when they named no day. of_next_week only when they said next week. "Every Friday" is friday.
+  day of the month and month 1 to 12, 0 when they named no month. A whole month without a day is this_month, next_month, or whole_month with month as its number: “January” alone is whole_month and 1, “the 5th of January” is date. not_said when they named no day. of_next_week only when they said next week. "Every Friday" is friday.
 time: 24 hours. Without morning or evening take the likely one: dentist at 3 is 15:00, gym at 7 in the evening 19:00, call at six 18:00. "" when no time was said.
 event: something that happens at a time or on a day, also "remind me at six to…". title: short, what it is, such as "Dentist" or "Call Artyom", in the language of request, without day and time.
   says_every: whether they say that it repeats, such as every, each or daily. Only then repeat counts. minutes: as said, or what is usual for it. place: only if said.
 todo: work to be done, not something that happens: always when they say list, to-do, task or due, need to finish or get something done by a day, or name no time. day is then when it is due.
-change: move, rename or lengthen something that is in events or to_do. Leave what stays the same empty, 0 or not_said.
+change: move, rename or lengthen something that is in events or to_do and still takes place. Leave what stays the same empty, 0 or not_said. only_once: for something that
+  repeats, whether only this one time is different.
 clear: delete, cancel or forget all of it, such as all plans for today, everything this week, my whole calendar, the to-do list. says_only: whether they use a word like only
   or just to spare the rest. what: everything, also for "my plans", the to-do list when they name it, the others only with such a word. day: when they do not name one, the day that conversation is about, such as today after a plan for today.
   not_said only when they really mean the whole calendar with all its days. Never plan when they want things gone.
 undo: bring back what was just cleared or deleted.
-remove: cancel one particular thing. only_once: just this time.   done: something in events or to_do is finished.
+remove: cancel one particular thing, also when they say that it does not take place or that they do not have it, such as no school tomorrow. day: the day they mean, tomorrow then.
+  for_good: true only when something that repeats is over for ever or shall never come again, false when it falls away on a day.
+done: something in events or to_do is finished.
 show: they ask what is on. length: day, week or month.   free: they ask when they have time.
 when: they ask which date or weekday a day is, or how long it is until it, not what is on.
-plan: they want a day planned, organised or replanned. day is that day, not_said means today.
+plan: they want a day planned, organised or replanned. day is that day, not_said means today. only_the_time_that_fell_free: true when something falls away and they want other things
+  just in its place, in that time, or instead of it. First comes its remove, then this. When fell_free_just_now is given it is removed already, and only this step is needed, with its day. false when they want the whole day planned.
 Several things in one sentence are several steps, planning comes last."""
 
 
@@ -627,7 +688,7 @@ def step_schema(events, tasks):
     say = lambda *names: dict(type="string", enum=list(names))
     day = dict(type="object", additionalProperties=False, required=["words", "day", "number", "month", "of_next_week"], properties=dict(
         words=TEXT(40),
-        day=say("not_said", "today", "tomorrow", "day_after_tomorrow", *WEEK, "in_days", "date", "this_week", "next_week"), number=dict(type="integer", minimum=0, maximum=400),
+        day=say("not_said", "today", "tomorrow", "day_after_tomorrow", *WEEK, "in_days", "date", "this_week", "next_week", "this_month", "next_month", "whole_month"), number=dict(type="integer", minimum=0, maximum=400),
         month=dict(type="integer", minimum=0, maximum=12), of_next_week=dict(type="boolean")))
     at, minutes = dict(type="string", pattern=r"^(([01][0-9]|2[0-3]):[0-5][0-9])?$"), dict(type="integer", minimum=0, maximum=1440)
 
@@ -637,14 +698,14 @@ def step_schema(events, tasks):
     kinds = [one("event", title=TEXT(80, 2), day=day, time=at, time_of_day=say("not_said", "morning", "afternoon", "evening"), minutes=minutes, says_every=dict(type="boolean"),
                  repeat=say(*REPEATS), place=TEXT(60)),
              one("todo", title=TEXT(100, 2), day=day, minutes=minutes), one("show", day=day, length=say("day", "week", "month")),
-             one("free", day=day, length=say("day", "week")), one("plan", day=day), one("when", day=day),
+             one("free", day=day, length=say("day", "week")), one("plan", day=day, only_the_time_that_fell_free=dict(type="boolean")), one("when", day=day),
              one("clear", says_only=dict(type="boolean"), what=say("everything", "the plan Jarvis made", "real appointments", "to-do list"), day=day), one("undo")]
     if ids := events + tasks:       # only what is really there can be meant
-        kinds += [one("change", id=say(*ids), title=TEXT(80), day=day, time=at, minutes=minutes), one("remove", id=say(*ids), only_once=dict(type="boolean")), one("done", id=say(*ids))]
+        kinds += [one("change", id=say(*ids), title=TEXT(80), day=day, time=at, minutes=minutes, only_once=dict(type="boolean")), one("remove", id=say(*ids), day=day, for_good=dict(type="boolean")), one("done", id=say(*ids))]
     return dict(type="object", additionalProperties=False, required=["understood", "steps"], properties=dict(understood=TEXT(160, 4), steps=dict(type="array", minItems=1, maxItems=5, items=dict(anyOf=kinds))))
 
 
-PLAN = """Plan one day for a person, the way a thoughtful assistant would. begins: when they are up and
+PLAN = """Plan one day for a person, the way a thoughtful assistant would. With only_these_hours fill just free_time, with one to four things that suit about_them, and no word about the rest. begins: when they are up and
 the day begins. If wishes say that they sleep or are busy until some hour, it is that hour, otherwise plan_from. Work only inside free_time and never over appointments, which are already in the calendar and
 are not repeated in your blocks. Give each thing in to_do that fits its own block with its number as task, the due and hard ones when people are
 fresh. Follow wishes above all. busy_with and about_them say what matters to them: give their main work one or two long blocks of 60 to 120 minutes with
