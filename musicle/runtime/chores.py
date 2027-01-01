@@ -19,6 +19,12 @@ name: the name of the workspace or what the task or automation is about, as they
 WHOLE = """before is what a person and their assistant Jarvis said and did, the newest last. order is what the person says now. Somebody who has not read before shall carry it out.
 refers_to: the name of the file, folder, program or thing from before that order goes on with when it says inside, in it, it, there, that or names no place at all. Empty when order says everything itself.
 whole: order as one complete sentence with refers_to written out by its name. Nothing else changed or added, in the language of order."""
+CALLED = """before is what a person and their assistant Jarvis said and did, the newest last. order is what the person says now, about a file, note or folder. Which one do they mean?
+name: what it is called and nothing more, such as Plans or letter.docx, without the folders above it. The name in order, when it has one. Otherwise, when order says inside, in it, in there, it, that, or names no place at all, the one that
+was made, written, named, opened or found last in before. Words like new note or file are no name. Empty when there is none.
+it_is: there already, or to be made now, when order itself asks for a new one."""
+ABOUT_HIM = """before is what a person and their assistant Jarvis said, question is what the person asks now. about: Jarvis: how they allow, permit, set up or change something for Jarvis himself, such as what he may see or do, also when they only say “it” and he
+spoke of having no access, asked for leave or refused something before. a program: how something is done in a program, on a page or in Windows."""
 SIZE = """A person gives their assistant an order. said_later: their own words that it shall happen in the background, meanwhile, or while they do something else, copied from order. Empty when they say nothing of that, which is usual.
 pieces: what has to be got done, each in two to five words. Things to be looked up count one each, comparing is one, a file or message as the result is one. Adding something to a file, with what has to be looked up for it, is one piece."""
 ANSWER = """One of Jarvis's tasks asked a person question. heard is what they say next. it_is: an answer: it says yes or no to question or tells what was asked for. something else: a new order, a question or a remark of its own."""
@@ -116,12 +122,41 @@ class Chores:
     def small(self, task, data, most=60, **fields):
         return json.loads(conversation.turn(task, data, dict(type="object", additionalProperties=False, required=list(fields), properties=fields), max_tokens=most, temperature=0, slot=3))
 
+    def before(self, text):
+        """What was said and done until now, without these very words."""
+        said = [dict(who="they" if m["role"] == "user" else "Jarvis", said=m["body"][:300], **({"did": m["facts"]["did"][:200]} if m["facts"].get("did") else {})) for m in self.app.chats.messages(self.app.thread)[-8:]] if self.app.thread else []       # the newest last
+        if said and said[-1]["said"][:60] == text[:60]:
+            said.pop()
+        return said
+
+    def file_meant(self, text):
+        """(the order with the real place of the file it is about, that place). The model says what it is called, and where it lies is looked up. Of several the one they had to do with last is meant."""
+        import access
+        import atlas
+        import finder
+        said = self.before(text)
+        try:
+            got = self.small(CALLED, dict(before=said, order=text[:600]), 60, name=TEXT(70), it_is=ONE("there already", "to be made now"))
+        except (ValueError, KeyError):
+            return text, ""
+        name = got["name"].strip().strip("“”\"'").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        if not name:
+            return text, ""
+        rows = [f for f in (finder.called(name) if access.given() else []) if name.lower() in (f["name"].lower(), f["name"].rpartition(".")[0].lower())]
+        if not rows:
+            return (text if got["it_is"] == "to be made now" else f"{text}\n(They mean the one called {name}. Look for it with find_files.)"), ""
+        if got["it_is"] == "to be made now":
+            return f"{text}\n(One of that name is there already: {access.pc.shown(atlas.Path(rows[0]['folder'], rows[0]['name']))}.)", ""
+        talked = json.dumps(said, ensure_ascii=False).replace("\\\\", "/").lower()
+        files = [f for f in rows if f["kind"] != "folder"] or rows       # Kefka.md in the folder Kefka: nobody writes into a folder
+        best = max(files, key=lambda f: (access.pc.shown(atlas.Path(f["folder"], f["name"])).lower() in talked, f["at"]))
+        place = access.pc.shown(atlas.Path(best["folder"], best["name"]))
+        return f"{text}\n(What they mean is {place}, and it is there. Use this path as it stands.)", place
+
     def whole(self, text):
         """He works on it later and apart from the conversation, so the order has to stand alone."""
         try:
-            said = [dict(who="they" if m["role"] == "user" else "Jarvis", said=m["body"][:300], **({"did": m["facts"]["did"][:200]} if m["facts"].get("did") else {})) for m in self.app.chats.messages(self.app.thread)[-8:]] if self.app.thread else []
-            if said and said[-1]["said"][:60] == text[:60]:       # these very words
-                said.pop()
+            said = self.before(text)
             if not said:
                 return text
             got = self.small(WHOLE, dict(before=said, order=text[:700]), 300, refers_to=TEXT(90), whole=TEXT(900, 4))
@@ -129,6 +164,13 @@ class Chores:
             return got["whole"] + (f" (It is about {name}.)" if name and name.rsplit("/", 1)[-1].lower() not in got["whole"].lower() else "")
         except (ValueError, KeyError, Problem):
             return text
+
+    def about_him(self, text):
+        """“How do I allow it” is answered in words. There is nothing on the screen to point at."""
+        try:
+            return self.small(ABOUT_HIM, dict(before=self.before(text)[-4:], question=text[:300]), 16, about=ONE("Jarvis", "a program"))["about"] == "Jarvis"
+        except (ValueError, KeyError):
+            return False
 
     def worth_it(self, text):
         """A single thing is done at once. Only what takes several pieces, or shall not be waited for, becomes a task of its own."""

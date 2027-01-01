@@ -70,6 +70,35 @@ class Names(unittest.TestCase):
             self.assertEqual(agent.known_by("Kefka.md", "delete"), "Kefka.md")       # two of them, so nothing is chosen
 
 
+class Meant(unittest.TestCase):
+    """“Inside can you write…” is about the note from before, and the place of it is looked up."""
+    def ask(self, name, rows, it_is="there already", did="write_file: Wrote desktop/b/Kefka.md."):
+        import chores
+        from types import SimpleNamespace as N
+        talk = [dict(role="assistant", body="Done, sir.", facts=dict(did=did)), dict(role="user", body="Inside can you write 10 names", facts={})]
+        c = chores.Chores.__new__(chores.Chores)
+        c.app, c.small = N(thread="t", chats=N(messages=lambda t: talk)), lambda *a, **k: dict(name=name, it_is=it_is)
+        desk = os.path.realpath(access.pc.known_folder("desktop"))
+        rows = [dict(name=n, folder=os.path.join(desk, f), kind=k, at=at) for n, f, k, at in rows]
+        with patch.object(access, "given", lambda: [Path("C:/")]), patch.object(finder, "called", lambda n, *a, **k: rows):
+            return c.file_meant("Inside can you write 10 names")[0]
+
+    def test_the_one_they_spoke_of_and_never_the_folder(self):
+        rows = [("Kefka", ".", "folder", 9), ("Kefka.md", "a", "document", 8), ("Kefka.md", "b", "document", 1)]
+        self.assertIn("desktop/b/Kefka.md", self.ask("Kefka", rows))
+        self.assertIn("desktop/a/Kefka.md", self.ask("Kefka.md", rows, did="open_app: Obsidian is open"))
+
+    def test_an_invented_place_is_put_right(self):
+        self.assertEqual(agent.real("C:\\Users\\Nobody Here\\Desktop\\a\\x.md"), "desktop/a/x.md")
+        self.assertEqual(agent.real("C:\\Users\\Nobody Here\\Desktop\\Kefka.md", "desktop/b/Kefka.md"), "desktop/b/Kefka.md")
+        self.assertEqual(agent.real("D:\\work\\x.md"), "D:\\work\\x.md")
+        self.assertEqual(agent.real("documents/x.md"), "documents/x.md")
+
+    def test_a_name_that_is_not_there_is_looked_for_and_not_invented(self):
+        self.assertIn("find_files", self.ask("Plans", [("Plans old.md", "a", "document", 1)]))
+        self.assertEqual(self.ask("", []), "Inside can you write 10 names")
+
+
 class Links(unittest.TestCase):
     def test_invented_addresses_are_not_written(self):
         job = dict(results=["Results: Best anime <https://www.esquire.com/anime/a1/>"], words="add two links", asked=set(), online=True, read=False)

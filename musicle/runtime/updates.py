@@ -17,13 +17,16 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.7.0"
+VERSION = "4.7.1"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.7.1", title="Inside means inside", items=[
+        "“Inside can you write…”, “put it in there” and “rename it” go to the note or file you were just speaking of, and polite questions count as orders",
+        "He looks up where that file really is instead of guessing, and never needs its program for it"]),
     dict(version="4.7.0", title="He knows your PC", items=[
         "You choose what he may see: the whole PC or only some folders. For anything else he asks, with Allow once, Always allow and Don't allow",
         "He finds files, folders and archives by any part of their name, also with a typing mistake or the wrong keyboard language, and says so when there is none",

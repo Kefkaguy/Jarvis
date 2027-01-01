@@ -109,7 +109,7 @@ Files: use an absolute local path returned by a tool or last_results, or desktop
   find_files looks everywhere by name when you do not know where something is. list_folder shows the newest first.
   What is inside text files is always done with these, never through a program: read_file, write_file with the
   whole new text for a new or a changed file, add_to_file to put a line in one that exists.
-  delete goes to the Recycle Bin.
+  delete goes to the Recycle Bin. A new name is a move as well: target is the same folder with the new name, and the ending stays. Never write it anew and delete the old one.
 system: lock, screenshot, show_desktop, mute, volume, sleep, shut_down, restart or cancel_shutdown. level is only
   for volume, the whole PC's sound.
 sound is for one program's loudness, such as Discord at 30, or for the device the sound comes from or goes into. level counts only for program_volume. brightness is the screen's.
@@ -198,6 +198,22 @@ def wanted(request):
     """What shall happen to files: only named by the model. Whether it did happen, others know."""
     return list(dict.fromkeys(json.loads(conversation.turn(WANTED, dict(step=request[:600]), dict(type="object", additionalProperties=False, required=["wants"], properties=dict(wants=dict(type="array", minItems=1, maxItems=4, items=dict(
         type="string", enum=list(DEEDS))))), max_tokens=40, temperature=0, slot=2))["wants"]))
+
+
+def real(path, about=""):
+    """A model likes to write out where the desktop must be, with a user and a folder it makes up. The PC knows better. about: the file this is all about."""
+    flat = path.strip().strip('"').replace("\\", "/")
+    if m := re.match(r"[a-z]:/users/[^/]+/(?:onedrive[^/]*/)?([^/]+)(/.*)?$", flat, re.I):
+        name = m[1].lower()
+        if name in pc.FOLDERS and not Path(flat).exists():
+            flat = name + (m[2] or "")
+    if about and flat.rsplit("/", 1)[-1].lower() == about.rsplit("/", 1)[-1].lower():
+        try:
+            if not pc.place(flat).exists():
+                return about
+        except ValueError:
+            return about
+    return flat if flat.split("/")[0].lower() in pc.FOLDERS and ":" not in flat else path
 
 
 def known_by(path, tool):
@@ -298,7 +314,7 @@ class Agent:
 
     # --- one request
 
-    def run(self, task, message, context, active, progress, earlier=(), on_screen=True, tools=None):
+    def run(self, task, message, context, active, progress, earlier=(), on_screen=True, tools=None, about=""):
         """Returns dict(reply, follow, music), or None when interrupted."""
         self.waiting = None
         data = dict(now=datetime.now().strftime("%A %d %B %Y, %H:%M"), name=context.get("name", ""),
@@ -320,7 +336,7 @@ class Agent:
                                   + "\n\nThe request to carry out now: " + task)],
                    task=task, language="ru" if data["reply_language"] == "Russian" else "en",
                    done=[], calls=[], results=[], bare=[], tired_of=None, refused=[], pending=None, worked=False, nudged=False, told=False, online=False, read=False, words=message, earlier=list(earlier)[-3:],
-                   asked=set(), spots=[], items=items, seen=seen, still=0, target=target, music=None, tools=tools)
+                   asked=set(), spots=[], items=items, seen=seen, still=0, target=target, music=None, tools=tools, about=about)
         return self.go(job, active, progress)
 
     def resume(self, message, active, progress):
@@ -330,6 +346,8 @@ class Agent:
         if time.monotonic() - job["asked_at"] > (3600 if permission else 180):       # a button can be pressed after a cup of tea
             return False, None
         choices = ["yes", *(["always"] if permission else []), "no", "other"] if job["pending"] else ["answer", "no", "other"]
+        if permission and not access.pressed(message) and len(message.split()) > 6:       # that is a new order and no yes to this
+            return False, None
         choice = dict(once="yes").get(how := access.pressed(message) if permission else "", how) or json.loads(conversation.turn(
             RESUME + (" always: they agree to it for the future as well." if permission else ""), dict(question=job["question"], message=message),
             dict(type="object", properties=dict(choice=dict(type="string", enum=choices)),
@@ -797,7 +815,9 @@ class Agent:
         name = step["tool"]
         for key in ("path", "source"):
             if step.get(key):
-                step[key] = known_by(step[key], name)
+                step[key] = known_by(real(step[key], job.get("about", "")), name)
+        if step.get("target"):
+            step["target"] = real(step["target"])
         self.allow(job, step, agreed)
         path = step.get("path") or step.get("source") or ""
         # A web page must not be able to talk Jarvis into carrying private files out.
@@ -888,6 +908,10 @@ class Agent:
             # An address is either known from somewhere or made up. Made up ones look just as good, so they are caught here.
             known = " ".join([job.get("words", ""), job.get("task", ""), *job.get("earlier", []), *map(str, job["results"])]).lower()
             invented = [u for u in re.findall(r"(?:https?://|www\.)[^\s)\]>\"']+", step["text"]) if u.lower().rstrip("/.,;") not in known]
+            urls = re.findall(r"https?://[^\s)\]>\"']+", step["text"])
+            if len(urls) > 1 and len(set(urls)) == 1 and "same page" not in job.setdefault("warned", []):
+                job["warned"].append("same page")
+                raise ValueError("Nothing was written yet: all these links lead to the same page. Take a different fitting page from the results for each, search for the single things if needed, and write it then.")
             if invented:
                 raise ValueError(f"Nothing was written. These addresses were not found anywhere, they are invented: {', '.join(invented[:3])}. Use search first and write only addresses that stand in its results, exactly as they are there.")
         if name == "write_file" and path not in (warned := job.setdefault("warned", [])):

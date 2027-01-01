@@ -168,3 +168,8 @@ Before the large decision two small questions are asked side by side: whether th
 - `health.py` measures and reads the event log, `storage.py` weighs (`atlas --space`), compares byte by byte (`atlas --twins`) and tidies, `backups.py` writes only inside “Jarvis Backup” of the chosen place, `sounds.py` speaks to Core Audio,
   `display.py` to the screens over DDC/CI or WMI. `shellrun.py` holds the only way to call Windows programs, and values are never put into the text of a script.
 - `computer.py` is the service `pc` for the page (`computer.tsx`) and looks once a minute for crashes, drives and backups that are due.
+
+### Follow-ups on a file (4.7.1)
+
+`chats.on_the_pc` is asked before habits and before the large routing question, with what he did last in view, because “in there” means nothing without it. Work on a file goes straight to the worker with file tools only. `chores.file_meant` lets the
+model say what the file is called and looks up where it is. `agent.real` puts right a path with a made up user folder.

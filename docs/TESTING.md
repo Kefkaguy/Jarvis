@@ -195,3 +195,9 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 - On this PC: sound devices and programs read, brightness read and set to the value it had, a window moved and put back, network, devices, 38 updates found, disk C: weighed in 55 seconds (two million files).
 - Tests replace every key press, click and window change. An earlier run without that pressed real keys.
 - Not tried: updating a program, emptying the bin, removing temporary files, letting go of a drive, switching to another sound device, a laptop screen, a second screen, indexing a whole disk.
+
+## 4.7.1
+
+- Ninety-two follow-ups told apart in four situations each: 90. In the real window, one conversation: note made in Obsidian, “Inside add 5 links…”, “Inside can you write 10 funny names”, “how do i allow it”, rename, add a line. All in the same note.
+- Known: of five links several may lead to the same page when the search finds only one good list. Such an order takes about 45 seconds.
+- `talk5.py` now replaces window placing, sound, brightness and starting files as well.
