@@ -427,7 +427,7 @@ class Brain:
             reply = learned.tell(fits, conversation.script(message) == "Russian")
             return dict(action="talk", reply=reply, family=context["family"], context=context["activity"], follow=True)
 
-        if purpose in ("how", "screen", "watch") and self.beside and (kind := self.beside(purpose, message)):       # he sits beside them and shows, explains or watches
+        if purpose in ("how", "screen", "watch", "automation", "background", "manage") and self.beside and (kind := self.beside(purpose, message)):       # he sits beside them and shows, explains or watches
             return dict(action=kind, reply="", family=context["family"], context=context["activity"], follow=False, **self.surroundings(dict(wants=message), history, dict(state or {}, activity=context["activity"]), context))
 
         for attempt in range(2):

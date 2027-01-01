@@ -17,6 +17,7 @@ from live import Live
 import atlas
 import finds
 from beside import Beside
+from chores import Chores
 import learned
 import mind
 import memory
@@ -144,6 +145,8 @@ class App(QMainWindow):
         self.minding = self.minded = 0.
         self.beside = Beside(self)
         self.brain.beside = self.chats.beside = self.beside_them
+        self.chores = Chores(self)
+        self.chats.asked_by_task = self.chores.answers
         self.chats.doing = lambda activity: self.brain.call("plan", track=None, learn=self.enabled("learn"), intent=dict(
             action="talk", reply="", topic="", family="keep", days=0, span=1, activity=activity))
         self.agenda = Agenda(lambda: bridge.emit("calendar", {}), lambda: self.brain.call("context", learn=False))
@@ -506,6 +509,7 @@ class App(QMainWindow):
         finds.forget()
         self.mind.now = 0
         self.beside.forget()
+        self.chores.forget()
         self.prefs.remove("mind")
         task(lambda: self.atlas.ask("clear"))
         lib.clear_learning(self.listener)
@@ -634,6 +638,10 @@ class App(QMainWindow):
 
     def beside_them(self, purpose, message):
         """What becomes of “how do I…”, “what is this” and “tell me when…”. Nothing, when the screen has no part in it."""
+        if purpose == "manage" and not self.chores.meant(message):
+            return ""
+        if purpose in ("automation", "background", "manage"):
+            return dict(automation="automate").get(purpose, purpose)
         if purpose == "watch":
             return "watch_for"
         if purpose == "screen":
@@ -835,16 +843,18 @@ class App(QMainWindow):
         self.activity = plan["context"]
         self.context = ("Family   /   " if plan["family"] else "") + (plan["context"] or "Local assistant")
         action = plan["action"]
-        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you")
+        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage")
         self.searching = self.waiting
         self.acting = self.waiting
         self.status = "Finding a match…" if action == "search" else "Working on it…" if self.waiting else "Jarvis"
-        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you") and self.said != (turn, plan["reply"]):
+        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage") and self.said != (turn, plan["reply"]):
             self.say(plan["reply"], turn)
         if action == "search":
             self.told_chat(turn, "", music=dict(query=plan["topic"], **plan["direct"]))
-        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you"):
+        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage"):
             self.carry_out(plan, turn, text)
+        elif action == "control" and plan["control"] == "undo" and self.chores.fresh():       # what he did himself a moment ago is meant, and not the program in front
+            self.job(self.chores.take_back, lambda outcome: self.task_done(outcome, turn, text))
         elif action == "control":
             def used(outcome):
                 self.told_chat(turn, outcome["reply"] or "Done, sir.")
@@ -1145,6 +1155,8 @@ class App(QMainWindow):
                     done = dict(reply=learned.confirm(habit, conversation.script(plan["wants"]) == "Russian"), follow=False, music=None, did="learned a habit: " + habit["when"] + ": " + habit["does"])
                 elif kind in ("guide", "explain", "watch_for"):
                     done = self.beside.handle(kind, text, show)
+                elif kind in ("automate", "background", "manage"):
+                    done = self.chores.handle(kind, text, show)
                 elif kind == "call_you":
                     show("Trying out the name")
                     rows = self.name_add(plan["name"])
@@ -1153,7 +1165,7 @@ class App(QMainWindow):
                     show("Checking the weather")
                     done = self.agent.weather_now(plan["place"], text)
             except Exception as problem:     # the longer way can still get there
-                if kind in ("calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you"):
+                if kind in ("calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage"):
                     reason = getattr(problem, "message", "")
                     if not reason:
                         logging.getLogger("jarvis").warning("%s", kind, exc_info=True)
@@ -1551,6 +1563,8 @@ class App(QMainWindow):
                 handled, outcome = self.agent.resume(text[:600], current, self.progress(turn))
                 if handled:
                     return dict(outcome=outcome)
+            if self.chores.answers(text[:300], take=True):
+                return dict(outcome=dict(reply="", follow=False, music=None, did="answered a task"))
             guided = self.beside.heard(text[:300])
             if guided is True:
                 return dict(outcome=dict(reply="", follow=True, music=None, did="went on with the guide"))
@@ -1878,6 +1892,7 @@ class App(QMainWindow):
         self.chats.close()
         self.agenda.close()
         self.beside.close()
+        self.chores.close()
         self.atlas.close()
         task(self.mail.close)
         self.models.close()

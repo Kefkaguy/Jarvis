@@ -108,6 +108,7 @@ class Chats:
         self.sight, self.learn, self.online, self.spoken = sight, learn, online, spoken
         self.quiet, self.doing = None, None
         self.beside = lambda purpose, text: ""
+        self.asked_by_task = lambda text: False     # whether this answers what one of his tasks asked
         self.waits = lambda: ""        # the question about a habit that is still open
         self.lock = threading.RLock()
         self.running = {}
@@ -409,6 +410,8 @@ class Chats:
         way = dict(kind="deed", request=text, about="them", about_picture=False, queries=[], show="none")
         if (open_question := self.waits()) and learned.answered(open_question, text) != "other":
             return way
+        if self.asked_by_task(text):
+            return way
         purpose, fits = _beside.submit(learned.purpose, text), learned.meant(text)
         if purpose.result() == "question":
             return dict(way, kind="answer", told=learned.tell(fits, conversation.script(text) == "Russian"))
@@ -416,7 +419,7 @@ class Chats:
 
     def shown_there(self, purpose, text):
         """“How do I…”, “what is this” and “tell me when…” are about the screen. That happens there and not in the conversation."""
-        return purpose in ("how", "screen", "watch") and bool(self.act) and bool(self.beside(purpose, text))
+        return purpose in ("how", "screen", "watch", "automation", "background", "manage") and bool(self.act) and bool(self.beside(purpose, text))
 
     def route(self, chat, text):
         rows = [(r, b + shown(json.loads(facts).get("card")), files, at) for r, b, files, at, facts in self.rows("select role,body,files,at,facts from messages where chat=? order by rowid desc limit 9", chat)]

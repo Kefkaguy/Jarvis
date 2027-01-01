@@ -801,7 +801,7 @@ class Learned(unittest.TestCase):
         L.store([dict(id="h1", when="they want to code", cases=[], uses=[], opens=["Claude"], besides="play music", varies="which project it is today")])
         self.assertEqual(L.tell("h1"), "I open Claude and play music, sir. First I ask which project it is today.")
         self.assertEqual(L.tell(""), "You have not taught me that yet, sir.")
-        self.answers = [dict(message_is="question about a rule"), dict(message_is="question about a rule"), dict(message_is="rule"), dict(message_is="remark")]
+        self.answers = [dict(message_is="question about a rule"), dict(message_is="question about a rule"), dict(message_is="rule"), dict(set_off_by="their words"), dict(message_is="remark")]
         self.assertEqual([L.purpose(m) for m in ("what do you do when I want to code", "what do you do", "when I code open Claude", "I want to code")], ["question", "other", "rule", "other"])
         self.assertEqual(L.purpose("good night"), "other")       # too short to be a rule, the model is not even asked
         self.answers = [dict(message_is_about="coding", same_as="want to code"), dict(message_is_about="eating", same_as="none")]

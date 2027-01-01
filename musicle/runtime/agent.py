@@ -92,7 +92,8 @@ Files: use an absolute local path returned by a tool or last_results, or desktop
   Never guess a path to something that should already exist: use find_files or list_folder first.
   Name new files and folders exactly as they said it, in the same alphabet: a Russian name stays Cyrillic.
   A new folder said without a place goes on the desktop. create_folder makes folders only, and the ones above it.
-  A file is always write_file, even an empty one.
+  A new file is always write_file, even an empty one. What exists already goes to another place with move, and a second one of it is made
+  with copy, one call for each. Never write its text anew for that: the original would stay and everything but text would be lost.
   find_files looks everywhere by name when you do not know where something is. list_folder shows the newest first.
   What is inside text files is always done with these, never through a program: read_file, write_file with the
   whole new text for a new or a changed file, add_to_file to put a line in one that exists.
@@ -220,6 +221,8 @@ def step_plays(said):
 
 
 class Agent:
+    slot = 1        # the place where the model keeps its prompt ready
+
     def __init__(self):
         self.waiting = None    # a task paused on a question
         self.glimpse = None    # the window read ahead while the request is still being understood
@@ -376,7 +379,7 @@ class Agent:
         for attempt in range(2):
             try:
                 return json.loads(conversation.chat(self.trimmed(job["messages"]), schema, max_tokens=900,
-                                                    temperature=.1 + .4 * attempt, slot=1))
+                                                    temperature=.1 + .4 * attempt, slot=self.slot))
             except ValueError:
                 if attempt:
                     raise ValueError("I lost my place there. Could you say it again?")

@@ -17,13 +17,20 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.5.1"
+VERSION = "4.6.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "*.sqlite.folders")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.6.0", title="He works on his own", items=[
+        "Give him something with several parts. He plans the steps, does what can be done at the same time, checks each one and tries another way when it fails",
+        "The new Tasks page shows every step. Pause, go on, cancel, or ask how far he is. After a restart he carries on where he stopped",
+        "Automations: at a time, when a program opens, a download is finished, a file arrives, you come back, and more, each with conditions. Say it, or build it yourself",
+        "Undo takes back what he did with files and folders, a whole task at once, and never anything newer",
+        "Workspaces keep which programs are open and where they stand, and bring them back",
+        "He notices downloads and installations"]),
     dict(version="4.5.1", title="A memory you can rely on", items=[
         "What he learns shows on the Memory page at once",
         "The project you are on now and the ones you were on lately are kept apart. Ten minutes of something else, and it is no longer the current one",

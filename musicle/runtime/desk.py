@@ -27,7 +27,7 @@ from you import Meeting
 import you
 from rpc import Problem, method
 
-FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False,
+FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False, arrivals=True, flows=True,
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
@@ -144,6 +144,67 @@ class Desk(Files, Meeting):
             conversation.shut()
         ears.shut()
         pointer.shut()
+
+    # --- tasks, automations, workspaces
+
+    @method
+    def tasks(self):
+        return self.a.chores.page()
+
+    @method
+    def task(self, id, how, words=""):
+        """pause, resume, cancel, now, remove, answer"""
+        jobs = self.a.chores.jobs
+        if how == "answer":
+            jobs.answer(id, words)
+        elif how in ("pause", "resume", "cancel", "now", "remove"):
+            getattr(jobs, how)(id)
+        elif how == "clear":
+            jobs.clear()
+        else:
+            raise Problem("Unknown order")
+        return self.a.chores.page()
+
+    @method
+    def task_new(self, request):
+        if len(request.strip()) < 4:
+            raise Problem("What shall he do?")
+        self.a.chores.jobs.add(request.strip(), chat=self.a.thread)
+        return self.a.chores.page()
+
+    @method
+    def take_back(self, batch=""):
+        import undo
+        done, stays = undo.undo(batch)
+        return dict(done=done, stays=stays, **self.a.chores.page())
+
+    @method
+    def flow(self, data=None, id="", drop=False, run=False, text=""):
+        """One automation: kept from the editor or a sentence, switched, tried or removed."""
+        import flows
+        if text:
+            flows.make(text)
+        elif drop:
+            flows.drop(id)
+        elif run:
+            f = next((f for f in flows.load() if f["id"] == id), None)
+            if f:
+                self.a.chores.flows.fire(f, by_hand=True)
+        else:
+            flows.put(data)
+        return self.a.chores.page()
+
+    @method
+    def workspace(self, name, how="open"):
+        import workspaces
+        if how == "save":
+            workspaces.save(name)
+        elif how == "drop":
+            workspaces.drop(name)
+        else:
+            space, came, lost = workspaces.restore(name)
+            return dict(came=came, lost=lost, **self.a.chores.page())
+        return self.a.chores.page()
 
     # --- what he sees
 

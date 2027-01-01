@@ -143,3 +143,16 @@ Before the large decision two small questions are asked side by side: whether th
 
 
 `learned.py` follows the memory guides of Anthropic (look into memory first, keep it tidy, change instead of adding) and OpenAI (everything can be seen, corrected and deleted). Teaching asks the model three small questions one after the other: what the rule is, whether it belongs to a known habit, and what will differ each time. A habit is stored as programs, other orders, special cases and that open question. When its situation comes up, `Brain.routine` asks the open question, `learned.today` fits the programs to the answer, and the usual task carries it out. `learned.settle` decides for every new fact whether it is lasting, known or replaces another, and `tidy` asks the same about old entries.
+
+## Work of his own (4.6)
+
+- `jobs.py` carries out tasks with several steps. One call of the model plans them: each step has a place (`screen`, `files`, `online`, `words`) and the steps it needs. What does not depend on each other runs at the same
+  time, at most one on the screen, one with files and two online, three in all, one while a game runs. Every change is written to `jobs.sqlite`, so a task goes on after a restart. A step that fails is tried three times, then the
+  rest is planned anew once. No new step begins while the person speaks.
+- Whether a file step is done is decided by the journal of `undo.py`: the model only names what the step asked for (moved, copied, written…), the code compares. Other steps are judged from what the tools reported.
+- `undo.py` notes what `pc.py` changes. A task is one batch. Nothing is put back over something that is newer, and deleted things come from the Recycle Bin.
+- `flows.py` keeps automations in `flows.json`: one trigger, conditions, one order. They start ordinary tasks, which wait for 45 quiet seconds before they use the screen. One that sets itself off more than 15 times in ten
+  minutes is switched off. What was missed while the PC was off runs once, when it is less than twelve hours ago.
+- `arrivals.py` watches names and sizes in Downloads and the Windows list of installed programs. `workspaces.py` keeps programs, folders, files and places of windows, never private programs and only parts of a command line
+  that are existing files.
+- `chores.py` connects all that with the voice, the conversation and the page `tasks.tsx`. `learned.purpose` has the kinds automation, background task, about his tasks and about a workspace.

@@ -10,6 +10,7 @@ import { WindowBar } from './window'
 import { Home } from './pages/home'
 import { Chat } from './pages/chat'
 import { Memory } from './pages/memory'
+import { Tasks } from './pages/tasks'
 import { Calendar, Editor, loadNext } from './pages/calendar'
 import { loadPost, Mail, post } from './pages/mail'
 import { Connect, Importer, Music, Player, Queue } from './pages/music'
@@ -20,7 +21,7 @@ import { Meet, meeting } from './meet'
 import { setup, Welcome } from './pages/setup'
 import { signal } from '@preact/signals'
 
-const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['calendar', 'Calendar', 'calendar', Calendar], ['mail', 'Mail', 'post', Mail], ['memory', 'Memory', 'memory', Memory], ['music', 'Music', 'music', Music], ['models', 'Models', 'models', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
+const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['calendar', 'Calendar', 'calendar', Calendar], ['mail', 'Mail', 'post', Mail], ['memory', 'Memory', 'memory', Memory], ['tasks', 'Tasks', 'bolt', Tasks], ['music', 'Music', 'music', Music], ['models', 'Models', 'models', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
 const paths = signal<any>(null)
 on('paths', p => { paths.value = p?.paths?.length ? p : null })
 
@@ -77,7 +78,7 @@ function App() {
   return <div class={`shell ${wide.value ? '' : 'slim'} ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
     <div class="rail"><div class="brand"><span class="grow">Jarvis</span>{wide.value && <IconButton icon="panel" label="Close the side panel (Ctrl B)" onClick={() => set('rail', false)} />}</div>
       {!wide.value && prefs.value.rail === false && <button type="button" class="nav" title="Open the side panel (Ctrl B)" aria-label="Open the side panel" onClick={() => set('rail', true)}><Icon name="panel" /></button>}
-      {PAGES.slice(0, 8).map(([k, n, i]) => <button type="button" class="nav" key={k} title={n} aria-current={page.value === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={i} /><span class="word">{n}</span>{k === 'mail' && !!post.value?.unread && <span class="count mono ion">{post.value.unread}</span>}{k === 'models' && busy && <span class="count mono ion">{Math.floor(100 * install.value!.progress)}%</span>}</button>)}
+      {PAGES.slice(0, -1).map(([k, n, i]) => <button type="button" class="nav" key={k} title={n} aria-current={page.value === k ? 'page' : undefined} onClick={() => go(k)}><Icon name={i} /><span class="word">{n}</span>{k === 'mail' && !!post.value?.unread && <span class="count mono ion">{post.value.unread}</span>}{k === 'models' && busy && <span class="count mono ion">{Math.floor(100 * install.value!.progress)}%</span>}</button>)}
       <div class="foot"><button type="button" class={'mic ' + s.wake} title={s.wake === 'off' ? 'Listen for Jarvis' : 'Stop listening'} onClick={() => act('mute')}><i /><span class="word">{{ on: 'Microphone on', starting: 'Starting', off: 'Microphone off' }[s.wake]}</span></button>
         <button type="button" class="nav" title="Settings" aria-current={page.value === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="settings" /><span class="word">Settings</span></button></div></div>
     <main style="position:relative;min-width:0" key={page.value}><Page /></main>

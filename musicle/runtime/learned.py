@@ -216,12 +216,20 @@ def drop(key):
 PURPOSE = """message is what a person says to their PC assistant, often without punctuation. What is it?
 rule: they lay down what he does from now on, every time they say or do a certain thing, or correct such a rule. “when I write open Word”, “I meant, you should open Word”, “no, use Word when I write”.
 question about a rule: they ask what he, the assistant, does when they say or do a certain thing. “when I write what do you do”, “what happens if I say I'm leaving”, “hey when I say let's read what should you do”.
+about a workspace: a workspace is how all the windows stand together, kept under a name. They want it kept, or want it back. “save my workspace as school”, “open my school workspace”, “bring my drawing setup back”.
 order: one thing to do now or once, also a reminder for later, also with what they do meanwhile. “play jazz while I read”, “remind me when I'm home at 5”, “show me a bird”, “show me my photos”.
 how to: they want to learn or be shown how something is done in a program or on the PC, or where in it something is. “how do I crop this”, “show me how to add a page number”, “where is the button for the grid”.
 about the screen: a question about what they have before them on the screen right now: this error, this window, what they have selected, their other screen. “what does this mean”, “why is this red”.
+automation: he shall do something by himself whenever a certain thing happens or a time comes, and they do not say it themselves each time. “every Friday at six make a copy of my folder”, “when a download is
+finished move it to my documents”, “whenever I open the game mute the chat”.
+background task: a piece of work with several parts, or one he shall do meanwhile or on his own. “look up three phones, compare them and write it into a file”, “tidy my downloads in the background”.
+about his tasks: what becomes of work he, the assistant, is doing or did. Never what the person did or decided. “pause the task”, “how far are you”, “take back what you just did”, “stop that task”.
 tell me when: he shall watch the screen and say when something happens there. “tell me when the copy is done”, “let me know if somebody answers here”. With a clock time it is an order.
 other question: about the world, themselves or what they should do. “what should I do when I'm tired”, “when does it get dark”, “how do bees fly”, “where did we stop yesterday”.
 remark: a greeting, a mood, what they do or like, or what they want to do now. “good morning”, “I want to write”, “I always read when it rains”."""
+BY_ITSELF = """A person tells their PC assistant what he shall do from now on. What sets it off?
+their words: they say or write something to him, or tell him what they are about to do. “when I say good evening”, “whenever I tell you I'm off”.
+an event: a time, a day, a program, a file, a download, the PC itself. “every evening at eight”, “whenever a game opens”."""
 WHICH = """situations is a list. message is what a person just said. Compare.
 message_is_about: what the person wants or does, in two to five words of your own. When they ask what happens when they say something, it is that something: “hey when I say
 let's eat what do you do” is eating.
@@ -234,12 +242,17 @@ def purpose(message):
         return "other"
     try:
         found = json.loads(conversation.turn(PURPOSE, dict(message=message[:400]), obj(message_is=dict(type="string", enum=[
-            "remark", "order", "rule", "question about a rule", "how to", "about the screen", "tell me when", "other question"])), max_tokens=26, temperature=0, slot=4))["message_is"]
+            "remark", "order", "rule", "question about a rule", "how to", "about the screen", "tell me when", "automation", "background task", "about his tasks", "about a workspace", "other question"])), max_tokens=26, temperature=0, slot=4))["message_is"]
     except (ValueError, KeyError):
         return "other"
     if found == "question about a rule" and len(message.split()) < 5:       # “what do you do” names no situation
         return "other"
-    return {"rule": "rule", "question about a rule": "question", "how to": "how", "about the screen": "screen", "tell me when": "watch"}.get(found, "other")
+    if found in ("rule", "automation"):
+        try:
+            found = "rule" if json.loads(conversation.turn(BY_ITSELF, dict(message=message[:400]), obj(set_off_by=dict(type="string", enum=["their words", "an event"])), max_tokens=14, temperature=0, slot=4))["set_off_by"] == "their words" else found
+        except (ValueError, KeyError):
+            pass
+    return {"rule": "rule", "question about a rule": "question", "how to": "how", "about the screen": "screen", "tell me when": "watch", "automation": "automation", "background task": "background", "about his tasks": "manage", "about a workspace": "manage"}.get(found, "other")
 
 
 def meant(message):

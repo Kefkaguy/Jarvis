@@ -177,3 +177,12 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 | Comparing facts | 15 of 17. A second pet can still replace the first one, which stays readable and can be brought back |
 | The owner's real folders, one run with permission | 54,700 files, names after 3.5 s, 15 MB |
 | Still open | weeks of real use by a person, the owner's own memory file, and a whole real working day |
+
+## 4.6.0, work of his own
+
+- `musicle/tests/test_tasks.py`, twelve checks without a model: parallel and dependent steps, retry and new plan, pause, resume, cancel, restart, proof from the journal, taking back (with the Recycle Bin, own files only),
+  next times, conditions, runaway automations, missed times, downloads and installations.
+- With the real model: looking two things up at once and writing them into a file (18 s), making a folder and moving two files, both taken back. Eight automations from sentences, one in Russian: all right. Telling 81
+  sentences apart: 77.
+- Workspace: a program moved back to its place, and opened again after it was closed (0.9 s), with one program.
+- Not tried: real installers, the battery trigger, tasks that need many steps on the screen, several hours of running.

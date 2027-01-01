@@ -1,0 +1,190 @@
+"""Connects what runs by itself with the window, the voice and the conversation: tasks, automations, downloads, workspaces and taking things back."""
+import json
+import threading
+import time
+import conversation
+import flows
+import jobs
+import localai
+import undo
+import workspaces
+from arrivals import Arrivals
+from jobs import ONE, TEXT
+
+MANAGE = """A person speaks of the work of their assistant Jarvis. tasks are what he is doing or did last. What do they want?
+how far: they ask how it goes or what he is doing. pause, go on, cancel: for a task. take back: what he changed last shall be as it was before. save workspace: he shall remember which windows are open and where. open
+workspace: such a saved arrangement shall come back. automation off: something he does by himself shall no longer happen. something else: none of that, such as a question about a program, or what they themselves did.
+name: the name of the workspace or what the task or automation is about, as they said it, otherwise empty."""
+ANSWER = """One of Jarvis's tasks asked a person question. heard is what they say next. it_is: an answer: it says yes or no to question or tells what was asked for. something else: a new order, a question or a remark of its own."""
+
+
+class Chores:
+    def __init__(self, app):
+        self.app, self.told, self.coming, self.heard = app, 0., [], ("", None)
+        self.jobs = jobs.Jobs(self.changed, self.free, self.context)
+        self.flows = flows.Flows(self.start, self.project, lambda: self.on("flows"))
+        self.arrivals = Arrivals(self.arrived, lambda: self.on("arrivals"))
+        self.flows.begin()
+        self.arrivals.start()
+
+    def on(self, key):
+        return self.app.prefs.value("brain/" + key, True, type=bool)
+
+    def free(self):
+        a = self.app
+        return a.running and localai.enabled() and not a.model_busy and not a.onboarding and not (a.capturing or a.transcribing or a.waiting or a.chats.running)       # who speaks comes first
+
+    def context(self):
+        known = self.app.brain.call("context", learn=False)
+        return dict(name=known["name"], notes=known["notes"][:12], activity=known["activity"])
+
+    def project(self):
+        m = self.app.mind
+        return next((p["name"] for p in m.projects() if p["id"] == m.now), "") if m.now else ""
+
+    def close(self):
+        self.jobs.close()
+        self.flows.stop.set()
+        self.arrivals.stop.set()
+
+    def forget(self):
+        """What was done goes. What they set up themselves, automations and workspaces, stays: it is not memory."""
+        self.jobs.clear()
+        undo.clear()
+
+    def page(self):
+        rows = flows.load()
+        return dict(jobs=self.jobs.listed(), flows=[dict(f, told=flows.told(f), next=flows.upcoming(f) if f["on"] else None) for f in rows], kinds={k: dict(name=n, needs=field) for k, (n, field) in flows.WHEN.items()},
+                    spaces=[dict(name=w["name"], at=w["at"], windows=[dict(name=x["name"], open=x["open"]) for x in w["windows"]]) for w in workspaces.load()], acts=undo.listed(30), coming=self.coming,
+                    projects=[p["name"] for p in self.app.mind.projects()][:30])
+
+    # --- news
+
+    def changed(self, kind, job):
+        """Called by the tasks from their own threads."""
+        if kind == "changed" and time.monotonic() - self.told < .25:
+            threading.Timer(.3, self.send).start()
+        else:
+            self.send()
+        if kind == "asks":
+            self.app.signal.emit(lambda: self.speak(job["question"], f"the task “{job['title'][:60]}” asked"))
+        if kind == "over":
+            if job["state"] != "cancelled":
+                self.app.signal.emit(lambda: self.speak(job["result"], f"finished the task: {job['title'][:90]}"))
+            if job["state"] == "done":
+                row = next((f for f in flows.load() if f["id"] == job["source"]), None)
+                if not row or row["when"] != "task":        # one task may start another, but never itself
+                    self.flows.happened("task", name=job["title"])
+
+    def send(self):
+        self.told = time.monotonic()
+        if self.app.running:
+            self.app.view.bridge.emit("jobs", self.jobs.listed())
+
+    def speak(self, text, did):
+        if not text:
+            return
+        self.app.told_later(text, did)
+        self.app.beside.aloud(text)
+        if not self.app.isVisible() and self.app.tray:
+            self.app.tray.showMessage("Jarvis", text[:200])
+
+    def arrived(self, kind, data):
+        """What the download monitor saw."""
+        if kind == "progress":
+            self.coming = data
+            return self.app.running and self.app.view.bridge.emit("coming", data)
+        words = dict(downloaded=("Download finished", data["name"]), installing=("Being installed", data["name"]), installed=("Installed", data["name"]))[kind]
+        if self.app.running:
+            self.app.view.bridge.emit("say", dict(title=words[0], text=words[1], bad=False))
+            if kind != "installing" and not self.app.isVisible() and self.app.tray:
+                self.app.signal.emit(lambda: self.app.tray.showMessage(words[0], words[1]))
+        if kind in ("downloaded", "installed") and self.on("flows"):
+            self.flows.happened(kind, file=data.get("path", ""), name=data["name"])
+
+    def start(self, flow, request):
+        self.jobs.add(request, title=flow["name"], source=flow["id"], chat=self.app.thread, own=True)
+
+    # --- what was said
+
+    def small(self, task, data, most=60, **fields):
+        return json.loads(conversation.turn(task, data, dict(type="object", additionalProperties=False, required=list(fields), properties=fields), max_tokens=most, temperature=0, slot=3))
+
+    def answers(self, text, take=False):
+        """Whether this answers a task that asked. take: then it goes there."""
+        job = self.jobs.asking()
+        if not job or time.time() - job["changed"] > 1800:
+            return False
+        try:
+            if self.small(ANSWER, dict(question=job["more"].get("question", ""), heard=text[:300]), 14, it_is=ONE("an answer", "something else"))["it_is"] != "an answer":
+                return False
+        except (ValueError, KeyError):
+            return False
+        if take:
+            self.jobs.answer(job["id"], text)
+        return True
+
+    def fresh(self):
+        """Whether the last thing he changed is so recent that “undo that” means it."""
+        last = undo.listed(1)
+        return bool(last) and not last[0]["undone"] and time.time() - last[0]["at"] < 900
+
+    def take_back(self, russian=False):
+        done, stays = undo.undo()
+        self.send()
+        text = ("Вернул, сэр. " if russian else "Taken back, sir. ") if done else ""
+        return dict(reply=(text + " ".join(stays)).strip(), follow=False, music=None, did="took back: " + "; ".join(done))
+
+    def meant(self, text):
+        """What they want of his own work, or nothing when it is about something else. Asked once for each sentence."""
+        if self.heard[0] != text:
+            try:
+                got = self.small(MANAGE, dict(said=text[:400], tasks=[dict(title=j["title"], state=j["state"]) for j in self.jobs.listed()[:8]], automations=[f["name"] for f in flows.load()][:20], workspaces=[
+                    w["name"] for w in workspaces.load()][:20]), name=TEXT(50), they_want=ONE("how far", "pause", "go on", "cancel", "take back", "save workspace", "open workspace", "automation off", "something else"))
+            except (ValueError, KeyError):
+                return None
+            self.heard = (text, got)
+        return None if self.heard[1]["they_want"] == "something else" else self.heard[1]
+
+    def handle(self, kind, text, show):
+        ru = conversation.script(text) == "Russian"
+        say = lambda reply, did="": dict(reply=reply, follow=False, music=None, did=did)
+        if kind == "background":
+            self.jobs.add(text, chat=self.app.thread)
+            return say("Займусь этим, сэр." if ru else "I am on it, sir.", f"started a task in the background: {text[:120]}")
+        if kind == "automate":
+            show("Setting that up")
+            f = flows.make(text)
+            self.send()
+            return say(f"Запомнил, сэр: {f['name']}. Найдёте под Tasks." if ru else f"{flows.told(f)}: {f['do'].rstrip('.')}. It is set, sir.", f"set up the automation {f['name']}")
+        rows, got = self.jobs.listed()[:8], self.meant(text) or dict(they_want="how far", name="")
+        want, name = got["they_want"], got["name"].strip()
+        if want == "take back":
+            return self.take_back(ru)
+        if want == "save workspace":
+            space = workspaces.save(name or "Workspace")
+            self.send()
+            return say(f"Сохранил, сэр: {space['name']}." if ru else f"Saved as {space['name']}, sir: {', '.join(dict.fromkeys(w['name'] for w in space['windows']))}.", f"saved the workspace {space['name']}")
+        if want == "open workspace":
+            space, came, lost = workspaces.restore(name, show)
+            return say((f"{space} снова на месте, сэр." if ru else f"{space} is back, sir.") + ((" Не открылось: " if ru else " These did not open: ") + ", ".join(lost) + "." if lost else ""), f"opened the workspace {space}")
+        if want == "automation off":
+            found = next((f for f in flows.load() if flows.fits(name, f["name"]) or flows.fits(name, f["do"])), None)
+            if not found:
+                return say("Такого правила у меня нет, сэр." if ru else "I have no such automation, sir.")
+            flows.put(dict(found, on=False))
+            self.send()
+            return say(f"Выключено, сэр: {found['name']}." if ru else f"{found['name']} is off, sir.", f"switched off {found['name']}")
+        job = next((self.jobs.jobs[j["id"]] for j in rows if name and flows.fits(name, j["title"])), None) or self.jobs.latest()
+        if not job:
+            return say("Сейчас у меня нет задач, сэр." if ru else "I have no task at the moment, sir.")
+        if want == "how far":
+            steps = job["steps"]
+            now = next((s for s in steps if s["state"] == "running"), None)
+            if job["state"] in jobs.OVER:
+                return say(job["result"] or ("Готово, сэр." if ru else "It is over, sir."))
+            ready = sum(s["state"] == "done" for s in steps)
+            return say((f"{ready} из {len(steps)} шагов готово, сэр." if ru else f"{ready} of {len(steps)} steps are done, sir.") + (f" {'Сейчас' if ru else 'Now'}: {now['do'][:90]}." if now else "") if steps else "Я ещё планирую, сэр." if ru else "I am still planning it, sir.")
+        dict(pause=self.jobs.pause, cancel=self.jobs.cancel).get(want, self.jobs.resume)(job["id"])
+        words = dict(pause=("Paused, sir.", "Пауза, сэр."), cancel=("Cancelled, sir.", "Отменил, сэр.")).get(want, ("Going on, sir.", "Продолжаю, сэр."))
+        return say(words[ru], f"{want}: {job['title'][:80]}")

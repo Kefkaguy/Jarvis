@@ -9,6 +9,7 @@ from pathlib import Path
 import ctypes as ct
 from ctypes import wintypes as wt
 import json
+import undo
 import os
 import re
 import shutil
@@ -233,6 +234,7 @@ def create_folder(path):
     if folder.exists():
         return f"{shown(folder)} already exists."
     folder.mkdir(parents=True)
+    undo.note("made", f"Created folder {shown(folder)}", path=str(folder), state=undo.state(folder))
     return f"Created folder {shown(folder)}."
 
 
@@ -250,6 +252,7 @@ def write_file(path, text):
             return f"Not written, the old version is in the way. {kept}"
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text, encoding="utf8")
+    undo.note("made", f"Wrote {shown(file)}", path=str(file), state=undo.state(file))
     return f"Wrote {shown(file)}." + (" The old version is in the Recycle Bin." if before else "")
 
 
@@ -263,6 +266,7 @@ def add_to_file(path, text):
         return f"{shown(file)} is not a text file."
     with file.open("a", encoding="utf8") as out:
         out.write(("\n" if data and not data.endswith(b"\n") else "") + text + "\n")
+    undo.note("added", f"Added to {shown(file)}", path=str(file), length=len(data), state=undo.state(file))
     return f"Added it to {shown(file)}."
 
 
@@ -295,10 +299,12 @@ def move(source, target, copy=False):
         (shutil.copytree if start.is_dir() else shutil.copy2)(start, end)
     else:
         shutil.move(start, end)
+    undo.note("made" if copy else "moved", f"{'Copied' if copy else 'Moved'} {shown(start)} to {shown(end)}", path=str(end if copy else start), to=str(end), state=undo.state(end))
     return f"{'Copied' if copy else 'Moved'} {shown(start)} to {shown(end)}."
 
 
-def recycle(path):
+def recycle(path, quiet=False):
+    """quiet: he only takes back something of his own, which is no new act."""
     target = place(path)
     if not target.exists():
         return missing(target)
@@ -315,6 +321,8 @@ def recycle(path):
     failed = ct.windll.shell32.SHFileOperationW(ct.byref(job))
     if failed or job.fAnyOperationsAborted or target.exists():
         return f"{shown(target)} could not be moved to the Recycle Bin."
+    if not quiet:
+        undo.note("deleted", f"Deleted {shown(target)}", path=str(target))
     return f"{shown(target)} is in the Recycle Bin."
 
 
