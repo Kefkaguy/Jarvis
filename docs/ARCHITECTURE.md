@@ -201,3 +201,11 @@ model say what the file is called and looks up where it is. `agent.real` puts ri
 - `ui/src/galaxy.ts` is the space. Cards are real HTML behind the canvas, seen through holes cut by invisible planes, so that models stand before and behind them correctly. Only the 16 nearest things are unfolded, all others are points in one draw call. The sky is painted once.
 - `ui/src/things.tsx` is what each kind shows, `pages/space.tsx` the page with the menu, the tools and the side.
 - From outside only the players of Sketchfab and YouTube may open in a frame (`view.PLAYER`).
+
+## Mindspace (4.10)
+
+- The page is called Mindspace, the files keep their names. `galaxy.py.others` gives projects, tasks, decisions, aims and memories in the form of things. They stay where they are kept: places and what is hidden belong to the space alone, and taking one out of it forgets nothing.
+- `assets3d.py` gets real models: Objaverse (files people gave to Sketchfab under free licences, by their Sketchfab number), Poly Haven, and the own list. The index of 798,372 numbers is fetched once (20 MB) and kept as a sorted table of 18 bytes each. Search asks Sketchfab for names, makers and licences and shows only what can be had. `light` makes textures smaller and leaves the shape alone. Files stay as long as they stand somewhere, up to 3 GB.
+- `galaxy_talk.which` runs beside `WISH`. A full name needs no model, a whole sort is taken from the space, and what has neither a word nor a near meaning in common goes through `IS_IT`. Without a name or a choice only what was spoken of last may be changed. The page flies as soon as the thing is known (`moved`), the sentence comes later.
+- `ui/src/galaxy.ts`: one instanced mesh per form, one draw call for all lights and one for all lines. Three places (`galaxy`, `focus`, `build`): focus moves things only for the time of looking (`away`, `goal`, `home`) and saves nothing. Cards are drawn twice as large and shrunk, so that letters stay sharp. `LOOKS` has the colours.
+- `ambient.ts` makes all sounds itself. Off unless switched on.

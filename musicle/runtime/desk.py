@@ -33,7 +33,7 @@ FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=Tru
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str), theme=("void", str), accent=("", str), orb=("closed", str), hud=(False, bool), hud_parts=("clock,next,task,pc,music,words", str), hud_screen=(0, int), keys=("{}", str), widgets=("", str),
-             widget_way=("auto", str), opening=(True, bool), dock=(True, bool), dock_width=(460, int))
+             widget_way=("auto", str), opening=(True, bool), dock=(True, bool), dock_width=(460, int), space_look=("gold", str), space_sound=(False, bool), space_move=("fly", str))
 WAYS = ("auto", "explain", "guide", "do")
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
@@ -355,7 +355,7 @@ class Desk(Files, Meeting):
             nodes.append(dict(id=f"project {p['id']}", kind="project", name=p["name"], text=p["about"] or p["name"], at=p["last"], sub="Project"))
         known = {n["id"] for n in nodes}
         for r in rows[:400]:
-            nodes.append(dict(id=f"memory {r['id']}", kind="memory", name=r["body"][:60], text=r["body"], at=r["at"], sub={"open": "To finish", "decision": "Decided", "goal": "Aim", "like": "Likes"}.get(r["kind"], "About you")))
+            nodes.append(dict(id=f"memory {r['id']}", kind={"open": "task", "decision": "decision", "goal": "aim"}.get(r["kind"], "memory"), name=r["body"][:60], text=r["body"], at=r["at"], sub={"open": "To finish", "decision": "Decided", "goal": "Aim", "like": "Likes"}.get(r["kind"], "About you")))
             if f"project {r['project']}" in known:
                 edges.append([f"memory {r['id']}", f"project {r['project']}", 1.])
         for d in self.a.brain.call("days", most=40)["days"]:

@@ -22,6 +22,7 @@ from beside import Beside
 from chores import Chores
 from companion import Companion
 from computer import Computer, answer as about_the_pc, put as set_the_pc
+import assets3d
 import galaxy
 import galaxy_talk
 import learned
@@ -586,6 +587,7 @@ class App(QMainWindow):
             self.keep_diary()
             self.think_back()
             task(models3d.tidy)
+            task(lambda: assets3d.tidy(self.galaxy.used()))
         opts = {key: self.enabled(key) for key in ("learn", "tracking", "projects", "reminders")}
         result = self.brain.call("tick", **opts, minutes=self.prefs.value("brain/minutes", 60, type=int))
         context = result["context"]
@@ -1190,7 +1192,7 @@ class App(QMainWindow):
                 elif kind in ("guide", "explain", "watch_for"):
                     done = self.beside.handle(kind, text, show)
                 elif kind == "galaxy":
-                    show("In your galaxy")
+                    show("In your Mindspace")
                     done = dict(self.galaxy_talk.say(text, (), self.galaxy_talk.here), follow=True, music=None)
                     self.view.bridge.emit("galaxy", dict(kind="go", focus=done["focus"], choose=done["choose"]))
                     done["reply"] = done["say"]

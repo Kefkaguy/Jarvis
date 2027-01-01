@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { call } from './bridge'
 import { Card } from './cards'
 import { Chart } from './charts'
+import { Markdown } from './markdown'
 import { colour } from './themes'
 import { Button, complain, Icon, IconButton, toast } from './ui'
 
@@ -14,6 +15,12 @@ export const KINDS: [string, string, string, string][] = [       // kind, name, 
 export const COLOURS: Record<string, string> = { blue: '#58c0ff', teal: '#4fd8c4', green: '#7ddba0', amber: '#ffb454', red: '#ff7d6b', violet: '#b59cff', white: '#f4f7fa' }
 export const kindOf = (k: string) => KINDS.find(x => x[0] === k) ?? KINDS[3]
 type Edit = (data: any, quietly?: boolean) => void
+/** Notes are written like in Obsidian: headings, lists, boxes to tick, and [[names]] that lead to another thing. */
+function Words({ text, fly }: { text: string; fly: (name: string) => void }) {
+  const parts = text.split(/(\[\[[^\]]{2,80}\]\])/g)
+  if (parts.length < 2) return <div class="g-words text"><Markdown text={text} /></div>
+  return <div class="g-words text">{parts.map((p, i) => p.startsWith('[[') ? <button type="button" key={i} class="g-wiki" onClick={() => fly(p.slice(2, -2).trim())}>{p.slice(2, -2)}</button> : p.trim() ? p.includes('\n') || /^\s*[#>-]/.test(p) ? <Markdown key={i} text={p} /> : <span key={i}>{p}</span> : ' ')}</div>
+}
 const open = (t: Thing) => call('space.open', { id: t.id }).then(r => r === 'shown' && toast('Shown in its folder', 'Programs are not started from here.')).catch(complain)
 const size = (n: number) => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB'
 
@@ -55,8 +62,9 @@ function Sketch({ t }: { t: Thing }) {
 function Shot({ t }: { t: Thing }) { const [src, set] = useState(t.data.src ?? ''); useEffect(() => { let here = true; if (t.data.src) set(t.data.src); else if (t.data.photo) call('app.photo', { id: t.data.photo }).then(d => here && set('data:image/jpeg;base64,' + d)).catch(() => { }); return () => { here = false } }, [t.data.src, t.data.photo]); return src ? <img class="g-shot" src={src} alt={t.title} draggable={false} /> : <p class="dim">This picture is not kept any more.</p> }
 function Lines({ t, edit }: { t: Thing; edit: Edit }) { const [text, type] = useState(t.data.code ?? ''); useEffect(() => { type(t.data.code ?? '') }, [t.data.code]); return <><textarea class="g-code" spellcheck={false} value={text} aria-label="Code" rows={Math.min(22, Math.max(5, text.split('\n').length + 1))} placeholder="Write or paste code" onInput={e => type(e.currentTarget.value)} onBlur={() => text !== (t.data.code ?? '') && edit({ code: text })} onKeyDown={e => { if (e.key === 'Tab') { e.preventDefault(); const b = e.currentTarget, s = b.selectionStart; b.setRangeText('  ', s, b.selectionEnd, 'end'); type(b.value) } }} /><Button kind="plain" icon="copy" onClick={() => call('app.copy', { text }).then(() => toast('Copied'))}>Copy</Button></> }
 
-function Inside({ t, edit }: { t: Thing; edit: Edit }) {
-  const d = t.data, body = t.body && <p class="g-words text">{t.body}</p>
+function Inside({ t, edit, fly }: { t: Thing; edit: Edit; fly: (name: string) => void }) {
+  const d = t.data, body = t.body && <Words text={t.body} fly={fly} />
+  if ((t as any).lent) return body || null
   switch (t.kind) {
     case 'goal': return <div class="row g-goal"><Ring value={d.progress ?? 0} big /><div class="grow">{body}{d.due && <small class="dim">Until {d.due}</small>}<input type="range" class="range" min={0} max={100} step={5} value={d.progress ?? 0} aria-label="Progress" style={{ '--p': (d.progress ?? 0) + '%' } as any} onChange={e => edit({ progress: +e.currentTarget.value })} /></div></div>
     case 'tasks': return <>{body}<List t={t} edit={edit} /></>
@@ -75,8 +83,8 @@ function Inside({ t, edit }: { t: Thing; edit: Edit }) {
     default: return body || <p class="dim g-words">Tell Jarvis more about it, or write it in the panel.</p>
   }
 }
-export function Unfolded({ t, edit }: { t: Thing; edit: Edit }) {
-  const [, name, icon, own] = kindOf(t.kind)
-  return <div class="g-in" style={{ '--own': COLOURS[t.colour] ?? own } as any}><header data-grip><Icon name={icon} /><h4 class="grow">{t.title || name}</h4></header><Inside t={t} edit={edit} /></div>
+export function Unfolded({ t, edit, fly }: { t: Thing; edit: Edit; fly: (name: string) => void }) {
+  const lent = (t as any).lent, [, name, icon, own] = kindOf(lent ? ({ project: 'idea', task: 'tasks', goal: 'goal' } as any)[t.kind] ?? 'note' : t.kind)
+  return <div class="g-in" style={{ '--own': (t as any).hex ?? COLOURS[t.colour] ?? own } as any}><header data-grip><Icon name={icon} /><h4 class="grow">{t.title || name}</h4></header><Inside t={t} edit={edit} fly={fly} />{lent && (t as any).sub && <small class="g-sub">{(t as any).sub}</small>}</div>
 }
 export { colour }

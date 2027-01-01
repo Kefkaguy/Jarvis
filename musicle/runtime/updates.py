@@ -17,13 +17,21 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.9.0"
+VERSION = "4.10.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "rooms.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.10.0", title="Mindspace", items=[
+        "3D models are real objects now, out of about 800,000 free ones, and no account is needed. What stood there as a flat window turns into the real thing by itself",
+        "A golden galaxy of glass orbs, where each kind of thing has its own form and colour, in five looks",
+        "Three spaces: the galaxy, Focus around one thing with all that belongs to it, and a Workspace with a floor to build on",
+        "Flying is easier: slow near things and fast far out, Space and Ctrl for up and down, Shift to hurry, the wheel goes where the mouse points, and a map to click on",
+        "Jarvis finds your projects, tasks and memories there as well, says so when something is not there, and is on his way in about two seconds",
+        "Notes have a type of their own and can have headings, lists and [[names]] that lead to other things",
+        "New things gather out of the dust, models arrive as holograms, a reached goal sends a ring through the space. Sound can be switched on under View"]),
     dict(version="4.9.0", title="A galaxy of your own", items=[
         "Galaxy is a space you walk through. Your ideas, goals and thoughts are stars, and so is what Jarvis remembers. Come near and a thing unfolds",
         "Shift A adds ideas, goals, 3D models, pictures, documents, folders, websites, videos, sound, charts, whiteboards, code, timelines, tasks and widgets, right where you look",

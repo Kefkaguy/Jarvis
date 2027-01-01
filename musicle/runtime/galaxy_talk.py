@@ -3,17 +3,19 @@
 The model answers small questions: what kind of wish it is, which thing is meant, what exactly changes. The things are looked up by their names, sizes and
 places are reckoned here, and every change can be taken back like one made by hand.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import conversation
 import galaxy
 from rpc import Problem, method
 
+_two, _few = ThreadPoolExecutor(2, thread_name_prefix="mindspace"), ThreadPoolExecutor(3, thread_name_prefix="sure")
 TEXT = lambda most, least=0: dict(type="string", maxLength=most, minLength=least)
 ONE = lambda *names: dict(type="string", enum=list(names))
 MANY = lambda what, most, least=0: dict(type="array", items=what, maxItems=most, minItems=least)
 
-MEANT = """A person has a galaxy in Jarvis, also called workspace or board: there they keep ideas, goals, thoughts and things they collected, each with a name. in_the_galaxy are those names. message is what they say to Jarvis. What is it about?
+MEANT = """A person has a galaxy in Jarvis, also called Mindspace, workspace or board: there they keep ideas, goals, thoughts and things they collected, each with a name. in_the_galaxy are those names. message is what they say to Jarvis. What is it about?
 about: what message wants, in a few words.
 it_is, one of:
 in the galaxy: they want to see, change, add, connect or remove an idea, a goal or a thing of theirs there: message calls it my idea, my goal or my thought, names the galaxy, the workspace or the board, or plainly means one of in_the_galaxy. Also “I have an idea: …, note it down”.
@@ -29,9 +31,16 @@ add: something new comes onto the board: “a picture of a dog”, “I have an 
 connect: a line between two things. separate: that line goes. remove: a thing goes. arrange: several things are put in a circle, row or grid, or become a group. undo: “undo that”, “put it back as it was”: the last change is taken back, and nothing new goes.
 talk: they ask something, want an opinion, advice or a summary, or just chat. “Is that good?”, “what should I do next?”, “what belongs to it?”. Nothing on the board changes."""
 
-WHICH = """message is what a person says about a board. things are the names of what stands there and the first words under them, selected is the one they have clicked on. Which one is message about?
-about: the words in message that name it, or “it” when message only says it, this or that, or gives no name at all.
-which: the thing with that meaning, also when message names it in other words, in short or in another language: “the trip” is “Summer in Norway”, “the dog one” is “Buy food for Rex”, something they did is the list that holds it. selected: for “it” and “this”. not there: when message names something and no thing is about that."""
+WHICH = """message is what a person says in a space where their things stand. things are the names of what stands there, each with its kind and what it is.
+sort: the kind of thing message names: “my goals” is goal, “the idea about …” is idea, “what did I decide” is decision, “what do I still have to do” is task. project for anything they make or work on: a game, an app, a program, a shop, a video. any, when it names no kind.
+about: what it is about or what it is called, only the words of message that say so: “games” for “my games”, “trip” for “my idea about the trip”. Empty when it asks for a whole sort, such as “my goals” or “my newest idea”.
+how_many: one, several.
+which: those of things that are meant, by their name or by what they are. “My films” are all projects that are a film. “The trip” can be called “Summer in Norway”. Empty when none is about that: something else that only sounds a little like it is never taken."""
+CHOSEN = "\nselected is the one they have clicked on. which is selected for it, this and that."
+SORTS = ("idea", "goal", "thought", "note", "project", "task", "decision", "memory", "3D model", "any")
+
+IS_IT = """Somebody looks for asked. thing stands in front of them, with its kind and what it says. what_it_is: what thing is in the world, in three to eight words, from your own knowledge when it is a name. is_it: yes, when one could call thing asked: a dachshund is “the dog”, “Summer in Norway” is “my trip”.
+no, when it is something else, also when both belong to the same field or are both a shop, a game or an animal."""
 
 INTO = """Something is to be added to a board. things are the names of what stands on it, selected is the one they have clicked on. Does it go into a thing that is there, or does it become a thing of its own?
 it_is: one more entry of a list, such as an errand for a shopping list. more about a thing, when message goes on with that thing: “also write that …”, “and it has to be cheap”. a thing of its own: an idea, a goal, a list, a picture, a 3D model, a site or something to use that stands
@@ -50,21 +59,29 @@ NEW = """A person wants something new in their space. What is it? context is wha
 kind, one of: idea, goal: something they want to reach. thought, note: words of every other sort. tasks: a list to tick off. timeline: steps or events with a time. model: a 3D thing. image: a real picture. website: when an address or a site is named. chart: numbers that are compared.
 widget: something to use, such as a timer, a calculator or a quiz. whiteboard: an empty board to draw on. code: lines of a program.
 title: what it is called, in two to seven words, in the language of message, without “idea” or “goal” in it. words: what message says about it, the way they would write it down for themselves, never about “the user”, one to three sentences. Empty when the title says it all. Nothing they did not say.
-search: for model, image, website, chart and widget what to look for or to build, in a few words, otherwise empty. points: for tasks and timeline the entries, each with the time if there is one. Otherwise empty.
+search: for model and image the thing alone, in English, such as “dragon” or “red car”. For website, chart and widget what to look for or to build. Otherwise empty. points: for tasks and timeline the entries, each with the time if there is one. Otherwise empty.
 says_belongs: the words of message that say it belongs to something that is there, such as “for the shop” or “connect it with this”, copied. Nearly always empty. belongs_to: then the one of things it is. Otherwise nothing."""
 
 PAIR = """message speaks of two things on a board that are to be joined or separated. things are their names and what stands under them, “the selected one” is the one in selected. one and other: the two that are meant, two different ones. why: in one to four words what joins them, when message says it, otherwise empty."""
 
+OTHER = """message speaks of two things in a space, and one of them is known. things are the names of the others. which: the other one that is meant."""
+
 ORDER = """message says how things on a board shall stand. how: circle: around a middle. row: side by side. grid: in rows and columns. together: they become a group, belong together and move as one: “group these”. apart: a group is taken apart.
 which: selected, when message says these, them or this. everything, when it is about all of it. a kind, when it names one sort, such as “all my goals”, and then kind is that sort."""
 
-SAY = """You are Jarvis, a composed British butler. did is what you just did on the person's board of ideas for message. Tell them in one short natural sentence in language, calling them sir, or сэр in Russian.
+REMEMBERED = """message says what shall be different about entry, something an assistant wrote down about a person. becomes: finished, when it is a task and it is done. other words: in every other case. words: then the whole entry as it reads from now on, one short sentence in its language. Otherwise empty."""
+
+SAY = """You are Jarvis, a composed British butler. did is what you just did on the person's board of ideas for message. Tell them in one short natural sentence of at most eighteen words in language, calling them sir, or сэр in Russian.
 it_was: brought, when you showed them something: say in a few words what it is, from thing, and ask whether they would like to change something about it. done, when you changed, added or took something out: say that and ask nothing. not possible: say so and why, and what they can do. Only what stands
 in did and thing."""
 
-TALK = """You are Jarvis, a composed British butler with dry wit, beside a person in front of a board on which their own ideas, goals and things stand and are connected. Answer message in its language, calling them sir now and then, or сэр in Russian. The answer comes first, in one to four sentences.
+TALK = """You are Jarvis, a composed British butler with dry wit, beside a person in front of a board on which their own ideas, goals and things stand and are connected. Answer message in its language, calling them sir now and then, or сэр in Russian. The answer comes first, in one to three short sentences.
 chosen is what they have selected: “this” and “it” mean that. connected_with shows what hangs together with it. there is what else stands on the board and speaks of the same. about_them is what you remember of them. When they ask what you think, have an opinion and give a reason, and one concrete next step.
 Use only what stands here about them and their things. Say nothing about the board itself, no compliments on it, and never claim to have changed something: when they want that, they just have to say it."""
+
+
+def flat(text):
+    return " ".join(re.findall(r"\w+", text.lower()))
 
 
 LITTLE = set("this that these those them the one thing here there это этот эту эти его её ihn das dies".split())
@@ -97,6 +114,9 @@ class Talk:
         self.space, self.known = space, known
         self.judged = ("", False)
         self.here = [0., 1., 0.]        # where they stand, as the page said last
+        self.shown = []         # what he brought them to last
+        self.named = False      # whether they said which one, and did not only point at it
+        self.found = []         # what the message was found to be about
         self.last = []          # ids that were spoken of last, for “it” with nothing chosen
 
     def meant(self, message):
@@ -116,14 +136,18 @@ class Talk:
     def before(self):
         return [dict(who="they" if s["who"] == "user" else "Jarvis", said=s["body"][:220]) for s in self.space.spoken(4)]
 
-    def names(self, text, chosen):
-        """{name: id} of what can be meant: what is chosen, what was spoken of, what sounds like it, then the newest."""
-        rows = self.space.rows()
-        by = {r["id"]: r for r in rows}
-        order = [*chosen, *self.last, *(r["id"] for r in self.space.near(text, 10, .22)), *(r["id"] for r in rows[::-1])]
+    def all(self):
+        """Everything that can be meant: what they put there and what he remembers."""
+        return {r["id"]: r for r in [*self.space.rows(), *self.space.others()]}
+
+    def names(self, text, chosen, own=False):
+        """{name: id} of what can be meant: what is chosen, what was spoken of, what sounds like it, projects and their own things first."""
+        by = self.all()
+        rank = lambda r: (r["kind"] == "memory", not r["id"].startswith("o"), r["kind"] != "project", -r.get("made", 0))
+        order = [*chosen, *self.last, *(r["id"] for r in self.space.near(text, 10, .22)), *(i for i in self.space.remembered(text) if not own), *(r["id"] for r in sorted(by.values(), key=rank))]
         out = {}
         for i in dict.fromkeys(order):
-            if i in by and len(out) < 24:
+            if i in by and len(out) < 34 and not (own and not i.startswith("o")):
                 name = by[i]["title"][:70] or by[i]["kind"]
                 while name in out:
                     name += " (another)"
@@ -131,33 +155,60 @@ class Talk:
         return out
 
     def seen(self, names):
-        """The names with the first words of what stands under them, because people often mean it by those."""
-        by = {r["id"]: r for r in self.space.rows()}
-        return {n: f"{by[i]['kind']}. {' '.join(by[i]['body'].split())[:70]}".strip() for n, i in names.items()}
+        """The names with their kind and the first words of what stands under them, because people often mean it by those."""
+        by = self.all()
+        return {n: f"{dict(model='3D model').get(by[i]['kind'], by[i]['kind'])}. {' '.join(by[i]['body'].split())[:80]}".strip() for n, i in names.items()}
 
-    def which(self, message, chosen):
-        """The one thing that is meant, or None."""
+    def which(self, message, chosen, most=8, lately=True):
+        """The things that are meant, the likeliest first. None at all when nothing fits, for a wrong one is worse."""
         names = self.names(message, chosen)
         if not names:
-            return None
-        mine = chosen or self.last[:1]
-        got = ask(WHICH, dict(things=self.seen(names), selected=[n for n, i in names.items() if i in mine], before=self.before()[-2:], message=message), 110, about=TEXT(60), which=ONE(*names, *(["selected"] if mine else []), "not there"))
-        if got["which"] == "selected":
-            return mine[0]
-        if got["which"] == "not there":
-            return None
-        found = names[got["which"]]
+            return []
+        by, mine = self.all(), list(chosen or (self.last[:1] if lately else []))
+        # A name that is said outright needs nobody to think about it.
+        said, whole = f" {flat(message)} ", []
+        for n, i in names.items():
+            if len(flat(n).split()) > 1 and f" {flat(n)} " in said:        # one word alone, such as “flash”, is often only a word
+                whole.append(i)
+        self.named = bool(whole)
+        if whole:
+            return whole[:most]
+        got = ask(WHICH + (CHOSEN if mine else ""), dict(things=self.seen(names), **(dict(selected=[n for n, i in names.items() if i in mine]) if mine else {}), **(dict(before=self.before()[-2:]) if len(message.split()) < 4 else {}), message=message), 260,
+                  sort=ONE(*SORTS), about=TEXT(50), how_many=ONE("one", "several"), which=MANY(ONE(*(["selected"] if mine else []), *names), most))
+        ids = list(dict.fromkeys(x for n in got["which"] for x in (mine if n == "selected" else [names[n]])))
+        kind = {"3D model": "model"}.get(got["sort"], got["sort"])
         # Only words they really said can mean something else than what is chosen. “Remove this” is never another one.
-        spoken = {w for w in re.findall(r"\w{3,}", got["about"].lower())} & set(re.findall(r"\w{3,}", message.lower()))
-        if mine and not spoken - LITTLE:
-            return mine[0]
-        return found if found in mine or self.fits(got["about"], found) else None
+        spoken = set(flat(got["about"]).split()) & set(flat(message).split()) - LITTLE
+        self.named = bool(spoken)
+        if mine and not chosen and not spoken and got["about"].strip():       # he may only have taken what was spoken of last, so he looks once more without it
+            return self.which(message, (), most, lately=False) or mine
+        if not got["about"].strip() and kind != "any" and not (mine and not ids):
+            ids = [r["id"] for r in sorted((r for r in by.values() if r["kind"] == kind), key=lambda r: -r.get("made", 0))] or ids
+        elif mine and not spoken and not [i for i in ids if i not in mine]:
+            return mine
+        elif mine and not spoken and "selected" in got["which"]:
+            return mine
+        elif not spoken and kind != "any":       # it named the sort and filled in the rest by itself
+            ids = [i for i in ids if by[i]["kind"] == kind] or ids
+        if spoken:
+            sure = list(_few.map(lambda i: i in chosen or self.near_enough(got["about"], by[i], .35 if len(ids) > 1 else .22), ids))
+            ids = [i for i, ok in zip(ids, sure) if ok]
+            if not ids and mine and not chosen:       # what was spoken of last stood in the way
+                return self.which(message, chosen, most, lately=False)
+        return ids[:1 if got["how_many"] == "one" else most]
 
-    def fits(self, about, id):
-        """Whether the words really can mean it. He rather takes a wrong thing than none."""
-        r, known = self.space.rows([id])[0], self.space.mind
-        have, want = set(re.findall(r"\w{3,}", galaxy.words(r).lower())), {w for w in re.findall(r"\w{3,}", about.lower())}
-        return not want or not known or bool(want & have) or known.likeness(about, galaxy.words(r)[:300]) >= .22
+    def near_enough(self, about, r, least=.22):
+        """Whether the two have anything to do with each other. A word in common, or a meaning that is not miles away."""
+        text = r["title"] + ". " + r["body"]
+        if {w[:5] for w in flat(about).split() if len(w) > 2} & {w[:5] for w in flat(text).split()}:
+            return True
+        like = getattr(self.space.mind, "likeness", None)
+        if not like or like(about, text[:300]) >= least:
+            return True
+        try:        # far apart in words and still the same now and then: a spaceship is called TIE Fighter
+            return ask(IS_IT, dict(asked=about, thing=text[:200] if r["kind"] == "model" else f"{r['kind']}. {text[:200]}"), 90, what_it_is=TEXT(70), is_it=ONE("yes", "no"))["is_it"] == "yes"
+        except (ValueError, KeyError):
+            return False
 
     # --- one thing they say
 
@@ -169,11 +220,19 @@ class Talk:
     def say(self, message, chosen=(), here=None):
         """Returns dict(say, focus, did) and has changed what was to be changed. here: where something new has room in front of them."""
         here = self.here = [float(x) for x in here or self.here][:3]
-        message, chosen = message.strip()[:1500], [r["id"] for r in self.space.rows(chosen)]
-        rows = self.space.rows(chosen)
+        message = message.strip()[:1500]
+        chosen = [i for i in chosen if i in self.all()]
+        names = self.names(message, chosen)
+        by = self.all()
+        meant = _two.submit(self.which, message, chosen)
         try:
-            there = self.names(message, chosen)
-            wish = ask(WISH, dict(on_the_board=list(there), selected=[r["title"] for r in rows], before=self.before()[-2:] if len(message.split()) < 4 and not chosen else [], message=message), 130, they_want=TEXT(80), wish=ONE("show", "change", "add", "connect", "separate", "remove", "arrange", "undo", "talk"))["wish"]
+            wish = ask(WISH, dict(on_the_board=list(names), selected=[by[i]["title"] for i in chosen if i in by], before=self.before()[-2:] if len(message.split()) < 4 and not chosen else [], message=message), 130, they_want=TEXT(80),
+                       wish=ONE("show", "change", "add", "connect", "separate", "remove", "arrange", "undo", "talk"))["wish"]
+            self.found = meant.result()
+            if wish == "show" and not self.named and self.found and self.found[0] in (self.shown or chosen):       # it is in front of them already, so something else is wanted of it
+                wish = "change"
+            if wish != "show" and not self.named:      # “make it red” is what is chosen, or what was spoken of last, and never anything else
+                self.found = chosen or [i for i in self.last[:1] if i in self.all()]
             out = getattr(self, "to_" + wish)(message, chosen, list(here))
         except (ValueError, KeyError, StopIteration):
             out = None
@@ -195,7 +254,7 @@ class Talk:
 
     def told(self, message, out):
         language = conversation.script(message)
-        thing = next(iter(self.space.rows(out.get("focus", [])[:1])), None)
+        thing = self.all().get(next(iter(out.get("focus", [])), "")) if len(out.get("focus", [])) < 2 else None
         try:
             was = "not possible" if out["did"].startswith("nothing") else "brought" if out["did"].startswith("brought") else "done"
             return ask(SAY, dict(message=message, it_was=was, did=out["did"].removeprefix("nothing: "), **(dict(thing=brief(thing)) if thing else {}), language=language), 130, say=TEXT(300, 2))["say"].strip()
@@ -207,20 +266,32 @@ class Talk:
         return dict(did="nothing: what they mean is not on the board. It can be added, they only have to say so")
 
     def to_show(self, message, chosen, here):
-        id = self.which(message, chosen)
-        if not id:
+        if not self.found:
             return self.lost(message)
-        return dict(did=f"brought them to “{self.space.rows([id])[0]['title']}”, it is in front of them now", focus=[id])
+        self.shown = list(self.found)
+        self.moved(self.found)
+        names = [self.all()[i]["title"][:60] for i in self.found]
+        return dict(did=f"brought them to “{names[0]}”, it is in front of them now" if len(names) == 1 else f"brought {len(names)} things in front of them: “{'”, “'.join(names[:6])}”", focus=self.found)
+
+    def moved(self, ids):
+        """The way there begins at once. What he says about it may come a moment later."""
+        self.space.emit("galaxy", dict(kind="go", focus=ids, choose=None))
 
     def to_change(self, message, chosen, here, id=None):
-        id = id or self.which(message, chosen)
-        ids = chosen if id in chosen and len(chosen) > 1 else [id] if id else []
+        ids = [id] if id else self.found if not set(self.found) & set(chosen) else chosen
         if not ids:
             return self.lost(message)
+        if other := [i for i in ids if not i.startswith("o")]:
+            return self.corrected(message, other[0])
         r = self.space.rows(ids[:1])[0]
+        loose = r["kind"] in (*galaxy.THOUGHTS, "tasks")       # a model stays a model, whatever is said of it
         what = set(ask(ASPECTS, dict(thing=brief(r), message=message), 70, changes=MANY(ONE("name", "words", "progress", "date", "colour", "size", "place", "turn", "new points", "done points", "points out", "kind"), 5, 1))["changes"])
+        if "kind" in what and not loose:
+            what -= {"kind"}
         if "kind" in what and len(what) > 2:
             what = {"kind"}
+        if not what:
+            return None
         listed = {"new points", "done points", "points out"}
         if what & listed and r["kind"] not in ("tasks", "timeline"):
             what = (what - listed) | {"words"}
@@ -274,9 +345,10 @@ class Talk:
         return dict(did=f"changed {done} of “{r['title']}”" + (f" and {len(ids) - 1} more" if len(ids) > 1 else "") + f", as they wanted: {message[:200]}", focus=ids, choose=dict(move=moved) if moved else None)
 
     def to_add(self, message, chosen, here):
-        names = self.names(message, chosen)
+        names = self.names(message, chosen, own=True)
         mine = chosen or self.last[:1]
-        if names:
+        aside = [i for i in self.found if i not in mine] if self.named else []        # they named another one: then it belongs to that, and what is chosen has no part in it
+        if names and not aside:
             into = ask(INTO, dict(things=list(names), selected=[n for n, i in names.items() if i in mine], message=message), 80, it_is=ONE("one more entry of a list", "more about a thing", "a thing of its own"), where=ONE("nothing", *names))
             # Only into what is chosen or what they name. Otherwise it would change something they never spoke of.
             heard = set(re.findall(r"\w{4,}", message.lower()))
@@ -287,6 +359,8 @@ class Talk:
         kind, wish = got["kind"], got["search"].strip() or got["title"]
         if re.search(r"\bthe user\b", got["words"], re.I):
             got["words"] = ""
+        if kind not in (*galaxy.THOUGHTS, "tasks", "timeline", "code"):       # a dragon needs no sentence that says it is a dragon
+            got["words"] = ""
         item, note = dict(kind=kind, title=got["title"], body=got["words"], data={}), ""
         if kind == "goal":
             item["data"]["progress"] = 0
@@ -296,15 +370,10 @@ class Talk:
             item["data"]["code"], item["body"] = got["words"], ""
         elif kind == "model":
             found = self.space.models(wish)
-            exact = next((m for m in found["own"] if m["name"].lower() == wish.lower()), None)
-            if exact or not found["net"] and found["own"]:
-                m = exact or found["own"][0]
-                item.update(title=m["name"], data=dict(model=m["id"]))
-            elif found["net"]:
-                m = found["net"][0]
-                item.update(title=m["name"], data=dict(sketch=m["uid"], by=m["by"], url=m["url"], picture=m.get("picture", "")))
-            else:
+            if not found:
                 return dict(did=f"nothing: there was no 3D model of {wish} to be found")
+            m = found[0]
+            item.update(title=got["title"] if len(got["title"]) > 2 else m["name"], data={k: m[k] for k in ("asset", "by", "url", "licence") if m.get(k)})
         elif kind == "image":
             found = self.space.pictures(wish)
             if not found:
@@ -327,10 +396,10 @@ class Talk:
         item["at"] = here
         made = self.space.add([item])[0]
         says = got["says_belongs"].strip().lower()
-        other = names.get(got["belongs_to"]) if says and says in message.lower() and (names.get(got["belongs_to"]) in chosen or set(re.findall(r"\w{4,}", says)) & set(re.findall(r"\w{4,}", got["belongs_to"].lower()))) else None
+        other = aside[0] if aside else names.get(got["belongs_to"]) if says and len(says.split()) > 1 and says in message.lower() and (names.get(got["belongs_to"]) in chosen or set(re.findall(r"\w{4,}", says)) & set(re.findall(r"\w{4,}", got["belongs_to"].lower()))) else None
         if other:
             self.space.link(made["id"], other)
-            note = f" and connected it with “{got['belongs_to']}”"
+            note = f" and connected it with “{self.all()[other]['title'][:60]}”"
         return dict(did=f"put a new {kind} there, “{made['title']}”{note}", focus=[made["id"]])
 
     def pair(self, message, chosen):
@@ -348,8 +417,9 @@ class Talk:
         if a == b:       # both times the same one: then the other is asked for by itself
             rest = {n: i for n, i in names.items() if i != a}
             first = next(n for n, i in names.items() if i == a)
-            b = rest[ask(WHICH, dict(things=self.seen(rest), selected=[], before=[], message=f"{message} (besides “{first}”)"), 110, about=TEXT(60), which=ONE(*rest))["which"]]
-        return (a, b, got["why"].strip()) if a != b else None
+            b = rest[ask(OTHER, dict(things=self.seen(rest), message=f"{message} (besides “{first}”)"), 60, which=ONE(*rest))["which"]]
+        why = got["why"].strip()
+        return (a, b, "" if flat(message).startswith(flat(why)) else why) if a != b else None        # “connect” is the order and no reason
 
     def to_connect(self, message, chosen, here, off=False):
         two = self.pair(message, chosen)
@@ -357,17 +427,43 @@ class Talk:
             return self.lost(message)
         a, b, why = two
         self.space.link(a, b, why, off)
-        one, other = (self.space.rows([i])[0]["title"] for i in (a, b))
+        one, other = (self.all()[i]["title"][:60] for i in (a, b))
         return dict(did=f"{'took away the connection between' if off else 'connected'} “{one}” and “{other}”" + (f", because: {why}" if why and not off else ""), focus=[a, b])
 
     def to_separate(self, message, chosen, here):
         return self.to_connect(message, chosen, here, off=True)
 
+    def corrected(self, message, id):
+        """Something he remembers. Its words are replaced by new ones, what was true before stays readable, and a task can be ticked off."""
+        r, mind = self.all()[id], self.space.mind
+        if r["kind"] == "project" or not mind:
+            return dict(did=f"nothing: “{r['title']}” is a project he found. Its name and text are changed under Memory, Projects")
+        number = int(id.split()[1])
+        got = ask(REMEMBERED, dict(entry=r["body"], kind=r["kind"], message=message), 260, becomes=ONE("finished", "other words"), words=TEXT(300))
+        if got["becomes"] == "finished" and r["kind"] == "task":
+            mind.call("mend", id=number, how="done")
+            done = "marked as done"
+        elif got["words"].strip() and flat(got["words"]) != flat(r["body"]):
+            old = next(x for x in mind.memories(all=True) if x["id"] == number)
+            made = mind.call("save", kind=old["kind"], body=got["words"].strip(), source="told", sure=1., project=old["project"], proof=message[:300])["id"]
+            mind.call("mend", id=number, how="replaced", next=made)
+            done = f"changed to: {got['words'].strip()}"
+        else:
+            return None
+        mind.notify()
+        self.space.told(())
+        return dict(did=f"“{r['title'][:60]}” is {done}")
+
     def to_remove(self, message, chosen, here):
-        id = self.which(message, chosen)
-        ids = chosen if id in chosen else [id] if id else []
+        ids = self.found if not set(self.found) & set(chosen) else chosen
         if not ids:
             return self.lost(message)
+        if len(ids) > 1 and not chosen:       # several at once only when they were chosen or are all of that sort
+            self.moved(ids)
+            return dict(did=f"nothing: {len(ids)} things fit. They are marked now, and they only have to say that all of them shall go", focus=ids)
+        if memories := [i for i in ids if not i.startswith("o")]:
+            self.space.hide(memories)
+            return dict(did=f"took {len(memories)} of his memories out of this space. He still remembers it, and under Memory it can be forgotten for good")
         # “Remove the essay from the list” means the entry and not the list.
         heard = {w for w in re.findall(r"\w{4,}", message.lower())}
         for r in self.space.rows(ids) if len(ids) == 1 else []:
@@ -397,7 +493,8 @@ class Talk:
         return dict(did="took back the last change" if self.space.undo() else "nothing: there is nothing to take back")
 
     def to_talk(self, message, chosen, here):
-        rows = self.space.rows(chosen or self.last[:1])
+        by = self.all()
+        rows = [by[i] for i in (chosen or self.last[:1]) if i in by]
         near = [r for r in self.space.near(message + " " + " ".join(r["title"] for r in rows), 7) if r["id"] not in {x["id"] for x in rows}]
         data = dict(chosen=[dict(brief(r), connected_with=[n + (f" ({l})" if l else "") for n, l in self.space.connected(r["id"]) if n][:8]) for r in rows[:4]] or "nothing", there=[dict(kind=r["kind"], name=r["title"], words=r["body"][:260]) for r in near], about_them=self.about(message),
                     before=self.before(), message=message)

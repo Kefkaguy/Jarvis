@@ -207,7 +207,7 @@ def face(row):
 
 def thumb(url):
     """Such a picture as data, because the page itself reaches nothing outside."""
-    if urlparse(url).scheme != "https" or urlparse(url).hostname != "media.sketchfab.com":
+    if urlparse(url).scheme != "https" or urlparse(url).hostname not in ("media.sketchfab.com", "cdn.polyhaven.com"):
         raise Problem("That is not a picture of a model.")
     r = _net.get(url, headers=AGENT, timeout=(5, 9))
     r.raise_for_status()

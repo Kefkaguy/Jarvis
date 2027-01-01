@@ -14,12 +14,14 @@ HERE = Path(__file__).resolve().parent
 FONTS = HERE.parent / "fonts"
 PLAYER = re.compile(r"https://(sketchfab\.com/models/[0-9a-f]{32}/embed|www\.youtube-nocookie\.com/embed/[\w-]{11})(\?[\w=&.]*)?$")
 HOME = b"https://jarvis.desktop.app/"       # YouTube's player wants to know which program it runs in
-FACES = {"Onest": "Onest.woff2", "Martian Mono": "MartianMono.woff2"}
+FACES = {"Onest": "Onest.woff2", "Martian Mono": "MartianMono.woff2", "Outfit": "Outfit.woff2"}
+SERIF = {"normal": "InstrumentSerif-Regular.ttf", "italic": "InstrumentSerif-Italic.ttf"}       # the voice of notes and names in the Mindspace
 
 
 def fonts():
     rows = [f"@font-face{{font-family:'{name}';font-weight:100 900;font-stretch:75% 112.5%;src:url(data:font/woff2;base64,"
             + base64.b64encode((FONTS / file).read_bytes()).decode() + ")}" for name, file in FACES.items()]
+    rows += [f"@font-face{{font-family:'Instrument Serif';font-style:{style};src:url(data:font/ttf;base64," + base64.b64encode((FONTS / file).read_bytes()).decode() + ")}" for style, file in SERIF.items()]
     return "document.head.append(Object.assign(document.createElement('style'),{textContent:" + json.dumps("".join(rows)) + "}));"
 
 

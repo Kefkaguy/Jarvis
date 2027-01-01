@@ -89,15 +89,15 @@ def fetch(url):
         raise Problem("The 3D model could not be fetched.", "Check the internet connection.")
 
 
-def smaller(raw):
+def smaller(raw, side=SIDE):
     """(bytes, type) of a texture that is no larger than the card needs."""
     from PySide6.QtCore import QBuffer, QIODevice, Qt
     from PySide6.QtGui import QImage
     image = QImage.fromData(raw)
     if image.isNull():
         return raw, "image/png" if raw[:4] == b"\x89PNG" else "image/jpeg"
-    if max(image.width(), image.height()) > SIDE:
-        image = image.scaled(SIDE, SIDE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    if max(image.width(), image.height()) > side:
+        image = image.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     clear = image.hasAlphaChannel()
     out = QBuffer()
     out.open(QIODevice.WriteOnly)

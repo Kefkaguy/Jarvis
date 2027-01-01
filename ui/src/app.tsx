@@ -27,7 +27,7 @@ import { Opening, opening, wanted } from './opening'
 import { Space } from './pages/space'
 import { wear } from './themes'
 
-const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['calendar', 'Calendar', 'calendar', Calendar], ['mail', 'Mail', 'post', Mail], ['memory', 'Memory', 'memory', Memory], ['tasks', 'Tasks', 'check', Tasks], ['studio', 'Galaxy', 'star', Space], ['music', 'Music', 'music', Music], ['models', 'Models', 'bolt', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
+const PAGES: [string, string, string, () => any][] = [['home', 'Command', 'home', Home], ['chat', 'Conversations', 'chat', Chat], ['calendar', 'Calendar', 'calendar', Calendar], ['mail', 'Mail', 'post', Mail], ['memory', 'Memory', 'memory', Memory], ['tasks', 'Tasks', 'check', Tasks], ['studio', 'Mindspace', 'star', Space], ['music', 'Music', 'music', Music], ['models', 'Models', 'bolt', Models], ['system', 'System', 'system', System], ['settings', 'Settings', 'settings', Settings]]
 const paths = signal<any>(null)
 on('paths', p => { paths.value = p?.paths?.length ? p : null })
 

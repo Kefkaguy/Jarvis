@@ -18,6 +18,7 @@ from rpc import Problem, method
 
 THOUGHTS = ("idea", "goal", "thought", "note")
 KINDS = (*THOUGHTS, "tasks", "timeline", "model", "image", "document", "folder", "website", "video", "audio", "chart", "whiteboard", "code", "widget")
+OF_MEMORY = dict(open="task", decision="decision", goal="goal")
 COLOURS = ("", "blue", "teal", "green", "amber", "red", "violet", "white")
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 SOUNDS = {".mp3": "mpeg", ".wav": "wav", ".ogg": "ogg", ".opus": "ogg", ".flac": "flac", ".m4a": "mp4"}
@@ -46,6 +47,7 @@ class Galaxy:
             CREATE TABLE IF NOT EXISTS things(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, title TEXT, body TEXT DEFAULT '', data TEXT DEFAULT '{}', at TEXT DEFAULT '[]', colour TEXT DEFAULT '', grp TEXT DEFAULT '', made INTEGER, changed INTEGER);
             CREATE TABLE IF NOT EXISTS links(a TEXT, b TEXT, label TEXT DEFAULT '', PRIMARY KEY(a,b));
             CREATE TABLE IF NOT EXISTS places(id TEXT PRIMARY KEY, at TEXT);
+            CREATE TABLE IF NOT EXISTS hidden(id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS past(id INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT);
             CREATE TABLE IF NOT EXISTS said(id INTEGER PRIMARY KEY AUTOINCREMENT, who TEXT, body TEXT, about TEXT DEFAULT '[]', at INTEGER);""")
         self.from_rooms()
@@ -55,6 +57,10 @@ class Galaxy:
             if self.timer:
                 self.timer.cancel()
             self.db.close()
+
+    def used(self):
+        """Which models stand somewhere, so that their files stay."""
+        return {r["data"].get("asset", "") for r in self.rows() if r["kind"] == "model"}
 
     # --- reading
 
@@ -71,6 +77,40 @@ class Galaxy:
     def places(self):
         with self.lock:
             return {k: json.loads(v) for k, v in self.db.execute("SELECT id,at FROM places")}
+
+    def others(self):
+        """What he remembers, in the same form as their own things. It stays where it is kept, here it is only seen."""
+        if not self.mind:
+            return []
+        import mind
+        with self.lock:
+            hidden = {i for i, in self.db.execute("SELECT id FROM hidden")}
+        projects = {p["id"]: p for p in self.mind.projects()}
+        out = [dict(id=f"project {p['id']}", kind="project", title=p["name"], body=p["about"], data={}, made=p["last"]) for p in projects.values()]
+        for r in self.mind.memories():
+            if r["state"] in mind.LIVING and r["kind"] != "manner":
+                about = projects.get(r["project"], {}).get("name", "")
+                out.append(dict(id=f"memory {r['id']}", kind=OF_MEMORY.get(r["kind"], "memory"), title=r["body"][:70], body=r["body"] + (f" ({about})" if about else ""), data={}, made=r["at"]))
+        return [r for r in out if r["id"] not in hidden]
+
+    def remembered(self, text, most=8):
+        """Numbers of memories and projects that speak of the same."""
+        try:
+            return [f"{f['source']} {f['key'].split(':')[0]}" for f in self.atlas.search([text], ["memory", "project"], most=most, least=.24)] if self.atlas and text.strip() else []
+        except Exception:
+            return []
+
+    @method
+    def hide(self, ids, back=False):
+        """Out of this space and not out of his memory."""
+        with self.lock:
+            for i in ids[:400]:
+                self.db.execute("DELETE FROM hidden WHERE id=?" if back else "INSERT OR REPLACE INTO hidden VALUES(?)", (str(i)[:60],))
+            if back and not ids:
+                self.db.execute("DELETE FROM hidden")
+            self.db.commit()
+        self.emit("galaxy", dict(kind="changed"))
+        return True
 
     def spoken(self, most=40):
         with self.lock:
@@ -281,7 +321,7 @@ class Galaxy:
     @method
     def load(self):
         """Everything of theirs. What he remembers comes from app.web."""
-        return dict(things=self.rows(), links=self.links(), places=self.places(), said=self.spoken(), undo=bool(self.db.execute("SELECT 1 FROM past LIMIT 1").fetchone()))
+        return dict(things=self.rows(), links=self.links(), places=self.places(), hidden=[i for i, in self.db.execute("SELECT id FROM hidden")], said=self.spoken(), undo=bool(self.db.execute("SELECT 1 FROM past LIMIT 1").fetchone()))
 
     @method(window=True)
     def pick(self, kind):
@@ -357,13 +397,28 @@ class Galaxy:
 
     @method
     def models(self, query):
-        """3D things by a few words: first his own, which stand in the room as they are, then Sketchfab."""
-        import finds
-        import models3d
-        q = query.strip().lower()
-        own = [dict(m, own=True) for m in models3d.listed() if all(w in m["name"].lower() for w in q.split())][:12] if q else []
-        net = finds.quietly(finds.sketches, q[:60], 18) if len(q) > 1 else []
-        return dict(own=own, net=net)
+        """3D things by a few words. All of them become real things in the space and no windows."""
+        import assets3d
+        return assets3d.search(query) if len(query.strip()) > 1 else []
+
+    @method
+    def model(self, asset):
+        import assets3d
+        assets3d.told = lambda **what: self.emit("asset", what)
+        return assets3d.load(asset)
+
+    @method
+    def real(self, id):
+        """A model that stood there as a window so far. When its file can be had, it becomes a real one."""
+        import assets3d
+        r = next(iter(self.rows([id])), None)
+        if not r or r["kind"] != "model" or not r["data"].get("sketch"):
+            return None
+        if not assets3d.ready():
+            assets3d.prepare()
+        if assets3d.folder_of(r["data"]["sketch"]) is None:
+            return None
+        return self.change([dict(id=id, data=dict(asset="sf:" + r["data"]["sketch"], sketch=None))], quietly=True)[0]
 
     @method
     def thumb(self, url):

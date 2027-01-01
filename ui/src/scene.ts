@@ -86,11 +86,10 @@ export async function mount(canvas: HTMLCanvasElement, data: any, calm: boolean)
 }
 /** What a description becomes, one unit tall at most, standing on the floor. */
 export async function thingOf(data: any) {
-  let thing: any
-  if (data.glb) { const raw = Uint8Array.from(atob(data.glb), c => c.charCodeAt(0)); thing = (await new GLTFLoader().parseAsync(raw.buffer, '')).scene } else thing = data.molecule ? molecule(data.molecule) : made(data.made)
-  const box = new THREE.Box3().setFromObject(thing), size = box.getSize(new V()), mid = box.getCenter(new V()), hold = new THREE.Group(), inner = new THREE.Group(), k = 1 / Math.max(size.x, size.y, size.z, 1e-6)
-  thing.position.set(-mid.x, -box.min.y, -mid.z); inner.add(thing); inner.scale.setScalar(k); hold.add(inner)
-  thing.traverse((o: any) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
+  let thing: any, clips: any[] = []
+  if (data.glb) { const raw = Uint8Array.from(atob(data.glb), c => c.charCodeAt(0)), g: any = await new GLTFLoader().parseAsync(raw.buffer, ''); thing = g.scene; clips = g.animations ?? [] } else thing = data.molecule ? molecule(data.molecule) : made(data.made)
+  thing.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(thing), size = box.getSize(new V()), mid = box.getCenter(new V()), hold = new THREE.Group(), inner = new THREE.Group(), k = 1 / Math.max(size.x, size.y, size.z, 1e-6), root = thing
+  thing.position.sub(new V(mid.x, mid.y, mid.z)); inner.add(thing); inner.scale.setScalar(k); inner.position.y = .5; hold.add(inner); hold.userData = { clips, root }
   return hold
 }
 ;(window as any).__scene = mount; (window as any).__world = world

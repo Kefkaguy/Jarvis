@@ -223,3 +223,10 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 - Galaxy in the real window: start, flying, unfolding, Shift A with a Sketchfab search, pulling, copying, deleting, grouping, undo, turning rings, a YouTube video, whiteboard, charts, light theme, side conversation, and the way there from the command page. 60 pictures a second.
 - Wishes in the galaxy told apart: 26 of 30, whether something said elsewhere is about it: 24 of 26, both before the last corrections.
 - Not tried: walking with the captured mouse, hundreds of own things, files of the owner, sound files, sizes and turning by hand with the rings.
+
+## 4.10.0, Mindspace
+
+- `test_galaxy.py` has twenty-six checks now, with finding, models and that nothing changes that nobody spoke of.
+- In the real window: a flat TIE Fighter of 4.9 became a real one, Planet Earth, a pistol and a dragon were put there, flying with keys, pulling with the mouse and the wheel, the map, the three spaces, two looks, the light theme, red for a model. 59 pictures a second, also with 700 memories.
+- Conversation: fifteen sentences in the window, among them both from the owner's pictures. About 2 seconds until he flies, 3 to 4 until he has answered.
+- Not tried: looking with the captured mouse, turning and sizing by pulling the rings, the sounds by ear, orbit movement by hand, Poly Haven models in the window.
