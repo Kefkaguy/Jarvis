@@ -241,6 +241,12 @@ def create_folder(path):
 
 
 def write_file(path, text):
+    """The old version and the new one are one act, so that taking it back brings the old one back."""
+    with undo.batch():
+        return _write_file(path, text)
+
+
+def _write_file(path, text):
     file = place(path)
     if not file.suffix:
         file = file.with_suffix(".txt")

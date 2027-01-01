@@ -17,13 +17,18 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.7.1"
+VERSION = "4.7.2"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.7.2", title="Cleaner while he works", items=[
+        "The live picture no longer hangs over the whole window when a task ends",
+        "Work on a file shows one slim line. A window is only shown when he really works in one",
+        "“Write…” adds to a file and never replaces what stands in it, unless you say so. “Again” repeats the last thing in the same file",
+        "Undo brings back the version that was replaced"]),
     dict(version="4.7.1", title="Inside means inside", items=[
         "“Inside can you write…”, “put it in there” and “rename it” go to the note or file you were just speaking of, and polite questions count as orders",
         "He looks up where that file really is instead of guessing, and never needs its program for it"]),

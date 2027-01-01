@@ -1138,7 +1138,7 @@ class App(QMainWindow):
         def work():
             kind = plan["action"]
             if kind in ("do", "press", "open", "watch") and self.prefs.value("brain/live", True, type=bool) and self.telling:
-                self.live.begin(self.telling["chat"], plan.get("task") or plan["wants"])
+                self.live.begin(self.telling["chat"], text, kind != "do")
             try:
                 return begin()
             finally:
@@ -1205,7 +1205,7 @@ class App(QMainWindow):
             if way == "pc":
                 return about_the_pc(text, self.progress(turn), lambda: not current())
             tools = FILES if plan.get("files") else (tools_for(text) or (tools_for(task) if task != text else None)) if kind == "do" else None
-            return self.agent.run(task, text, known, current, self.progress(turn), plan["earlier"], plan.get("on_screen", plan["action"] == "press") and not tools, tools, plan.get("about", ""))
+            return self.agent.run(task, plan.get("full") or text, known, current, self.progress(turn), plan["earlier"], plan.get("on_screen", plan["action"] == "press") and not tools, tools, plan.get("about", ""))
 
         self.job(work, lambda outcome: self.task_done(outcome, turn, text), failed)
 
@@ -1597,9 +1597,11 @@ class App(QMainWindow):
             if self.chores.answers(text[:300], take=True):
                 return dict(outcome=dict(reply="", follow=False, music=None, did="answered a task"))
             here = chat or self.thread
+            if here and self.chats.on_the_pc(here, text) == "take back what he did" and self.chores.fresh():
+                return dict(outcome=self.chores.take_back(conversation.script(text) == "Russian"))
             if here and self.chats.file_work(here, text) and not (len(text) > 60 and self.chores.worth_it(text)):
-                task, about = self.chores.file_meant(text)
-                return dict(self.plan_for(task), on_screen=False, files=True, about=about, wants=text[:300])
+                task, about, full = self.chores.file_meant(text)
+                return dict(self.plan_for(task), on_screen=False, files=True, about=about, full=full, wants=text[:300])
             guided = self.beside.heard(text[:300])
             if guided is True:
                 return dict(outcome=dict(reply="", follow=True, music=None, did="went on with the guide"))

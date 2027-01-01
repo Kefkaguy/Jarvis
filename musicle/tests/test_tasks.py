@@ -123,6 +123,10 @@ class Back(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in t.iterdir()), ["a.txt", "gone.txt", "list.txt"])
             self.assertEqual((t / "gone.txt").read_text(), "keep me")
             self.assertEqual((t / "list.txt").read_text(), "one")
+            pc.write_file(str(t / "list.txt"), "all new")      # replaced, and then the old one is wanted back
+            self.assertEqual((t / "list.txt").read_text(), "all new")
+            undo.undo()
+            self.assertEqual((t / "list.txt").read_text(), "one")
             pc.write_file(str(t / "new.txt"), "his")
             (t / "new.txt").write_text("changed by the person")
             done, stays = undo.undo()

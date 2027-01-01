@@ -65,8 +65,8 @@ def since(job, at):
 
 # --- the Recycle Bin, which knows where each thing came from
 
-def binned(path):
-    """(the thing in the bin, its note) for what was deleted last from this place."""
+def binned(path, at=None):
+    """(the thing in the bin, its note) for what was deleted from this place, at that time when it is known. The same name can lie there many times."""
     found, want = [], os.path.normcase(str(path))
     for drive in {Path(path).anchor or "C:\\"}:
         for note_ in Path(drive, "$Recycle.Bin").glob("S-1-5-21-*/$I*"):
@@ -79,7 +79,10 @@ def binned(path):
                     found.append((when, held, note_))
             except (OSError, ValueError, struct.error):
                 continue
-    return max(found)[1:] if found else None
+    if not found:
+        return None
+    # Windows counts in tenths of a millionth of a second since 1601.
+    return (max(found) if at is None else min(found, key=lambda f: abs(f[0] / 1e7 - 11644473600 - at)))[1:]
 
 
 def state(path):
@@ -119,7 +122,7 @@ def back(kind, d):
     elif kind == "deleted":
         if Path(d["path"]).exists():
             return f"There is something else at {Path(d['path']).name} now."
-        held = binned(d["path"])
+        held = binned(d["path"], d.get("at"))
         if not held:
             return f"{Path(d['path']).name} is no longer in the Recycle Bin."
         Path(d["path"]).parent.mkdir(parents=True, exist_ok=True)
@@ -140,9 +143,9 @@ def undo(key=""):
         if not row:
             raise Problem("There is nothing I could take back.")
         done, stays = [], []
-        for id, kind, data, words in db().execute("select id,kind,data,words from acts where batch=? and undone is null order by id desc", row).fetchall():
+        for id, kind, data, words, at in db().execute("select id,kind,data,words,at from acts where batch=? and undone is null order by id desc", row).fetchall():
             try:
-                trouble = back(kind, json.loads(data))
+                trouble = back(kind, dict(json.loads(data), at=at))
             except OSError as problem:
                 trouble = f"{words}: {problem.strerror or 'Windows does not allow it'}."
             if trouble:

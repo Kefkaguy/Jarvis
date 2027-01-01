@@ -216,6 +216,22 @@ def real(path, about=""):
     return flat if flat.split("/")[0].lower() in pc.FOLDERS and ":" not in flat else path
 
 
+REWRITES = """their_words is what a person wants done with a text file that holds text already. it_is:
+more comes into it: they want something written, put, added or listed there. This is the usual meaning of write, also of “write X in the file” and “do it again”. The old text stays.
+the text is changed: they say that what stands there shall be replaced, overwritten, cleared, corrected, translated, shortened, sorted, or that a part of it shall go or read differently.
+said_with: the word or words of their_words that say that old text goes or changes, copied exactly. Empty when more comes into it."""
+
+
+def rewrites(words):
+    """Whether the old text may go. Only with a word of theirs that says so, and in doubt it stays."""
+    try:
+        got = json.loads(conversation.turn(REWRITES, dict(their_words=words[:400]), dict(type="object", additionalProperties=False, required=["it_is", "said_with"], properties=dict(
+            it_is=dict(type="string", enum=["more comes into it", "the text is changed"]), said_with=dict(type="string", maxLength=60))), max_tokens=50, temperature=0, slot=2))
+    except (ValueError, KeyError):
+        return False
+    return got["it_is"] == "the text is changed" and bool(got["said_with"].strip()) and got["said_with"].strip().lower() in words.lower()
+
+
 def known_by(path, tool):
     """“Kefka.md” alone means the one that is there. Which one is looked up and never guessed: a new file on the desktop beside the real one helps nobody."""
     import finder
@@ -300,6 +316,10 @@ def without(kind):
 
 def step_plays(said):
     return said.startswith(("Pressed", "Chrome"))
+
+
+# Steps with something to see.
+ON_SCREEN = {"open_app", "chrome", "press", "type", "key", "scroll", "look", "open_path", "arrange"}
 
 
 class Agent:
@@ -429,7 +449,7 @@ class Agent:
             label = LABELS[step["tool"]].format(**step)[:70]
             progress(label)
             if self.live:
-                self.live.step(label)
+                self.live.step(label, step["tool"] in ON_SCREEN)
             try:
                 result = self.attempt(job, step, sure)
             except Confirm as need:
@@ -914,11 +934,9 @@ class Agent:
                 raise ValueError("Nothing was written yet: all these links lead to the same page. Take a different fitting page from the results for each, search for the single things if needed, and write it then.")
             if invented:
                 raise ValueError(f"Nothing was written. These addresses were not found anywhere, they are invented: {', '.join(invented[:3])}. Use search first and write only addresses that stand in its results, exactly as they are there.")
-        if name == "write_file" and path not in (warned := job.setdefault("warned", [])):
-            held = pc.held(path)
-            if held and held[:200] not in step["text"]:       # writing into a note is not throwing away what stands in it
-                warned.append(path)
-                raise ValueError(f"Nothing was written yet: there is text in it already, beginning with “{held[:160]}”. When something shall come into it, use add_to_file. Only when they want it replaced or changed, use write_file again with the whole new text.")
+        if name == "write_file" and (held := pc.held(path)) and held[:200] not in step["text"] and not rewrites(job["words"]):
+            # Writing into a note is not throwing away what stands in it.
+            return pc.add_to_file(path, step["text"])
         if name == "write_file":
             return pc.write_file(path, step["text"])
         if name == "add_to_file":

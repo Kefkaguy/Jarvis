@@ -201,3 +201,9 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 - Ninety-two follow-ups told apart in four situations each: 90. In the real window, one conversation: note made in Obsidian, “Inside add 5 links…”, “Inside can you write 10 funny names”, “how do i allow it”, rename, add a line. All in the same note.
 - Known: of five links several may lead to the same page when the search finds only one good list. Such an order takes about 45 seconds.
 - `talk5.py` now replaces window placing, sound, brightness and starting files as well.
+
+## 4.7.2
+
+- One conversation in the real window, judged by the file and not by the answer: write, “do it again and write hehe”, “again”, delete the first line, replace everything, “undo that”. 116 follow-ups told apart: 111.
+- `test_tasks.py` replaces a file and takes it back: the bin then holds two versions of one name, and the right one has to return.
+- Pictures of the card during and half a second after a task, on the conversation page.

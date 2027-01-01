@@ -90,15 +90,18 @@ ROUTED = dict(type="object", additionalProperties=False, required=["request", "a
 TOUCHES = """A person talks with Jarvis, who works on their PC. he_did_before: what he did, showed or said last. message is what they say now.
 order: what message tells him to do, as a command of two to eight words, such as “paint the door red”, in the words of message and without adding a place they do not speak of. “Can you…”, “could you…” and “please…” are polite orders. Empty when
 it gives no order, such as a question what he is able to do in general or how something is done.
+opens: the words of message that tell him to open, close or start a program, copied exactly. It names a program or an app there, such as Word. Empty when it says nothing of that, and when it is a note, a file or a
+folder that is opened.
 it_is:
 work on a file: words, links or a list shall be put into a file, note or document, or one shall be made, changed, renamed, moved, copied, deleted or sorted, or a folder. Also when he first has to look up or think out what goes into it, and when
 they only say “inside”, “in it” or “in there” and mean the file or note he made, wrote, found or named before. The program a note belongs to does not matter.
+take back what he did: undo it, bring back how it was before. Not “again”, “once more” or “do it again”: that repeats the last thing, and after a file it is work on a file.
 with a program or the PC: a program, a site, a window, music, the sound or the screen. Also when a program shall be opened or closed and a note made in it, and when a message shall be sent to somebody.
 find or show files: they only want to know where a file or folder of theirs is, or see it, and nothing shall be written or changed.
 a rule: something for the future, every day, whenever something happens, or when they say something.
 something else: “tell me…”, “give me…” or “write me…” with no word about a file or inside, which is answered here in the conversation. Also a question how something is done or whether he may or can do it, also “how do I…”. And when they
 ask, tell or want to read something here in the conversation."""
-KINDS_OF_WORK = ["work on a file", "with a program or the PC", "find or show files", "a rule", "something else"]
+KINDS_OF_WORK = ["work on a file", "with a program or the PC", "find or show files", "a rule", "something else", "take back what he did"]
 NAMED = re.compile(r"\.[a-z0-9]{2,5}\b|\b(file|note|folder|document|desktop|inside|файл|папк|заметк|документ|внутр|рабоч)", re.I)
 _beside = ThreadPoolExecutor(2, thread_name_prefix="habits")
 NAME = {"jarvis", "hey", "джарвис", "эй", "привет", "hi", "hello", "yo"}
@@ -431,7 +434,7 @@ class Chats:
             return way
         if self.holds_task():       # he asked something before he goes on, and this may be the answer
             return way
-        if chat and self.act and self.file_work(chat, text):
+        if chat and self.act and (self.file_work(chat, text) or self.on_the_pc(chat, text) == KINDS_OF_WORK[5]):
             return way
         purpose, fits = _beside.submit(learned.purpose, text), learned.meant(text)
         if purpose.result() == "question":
@@ -501,9 +504,11 @@ class Chats:
         kind = ""
         if did or NAMED.search(text):
             try:
-                found = json.loads(conversation.turn(TOUCHES, dict(he_did_before=did[:3][::-1], message=text[:500]), dict(type="object", additionalProperties=False, required=["order", "it_is"], properties=dict(
-                    order=dict(type="string", maxLength=70), it_is=dict(type="string", enum=KINDS_OF_WORK))), max_tokens=60, temperature=0, slot=2))
+                found = json.loads(conversation.turn(TOUCHES, dict(he_did_before=did[:3][::-1], message=text[:500]), dict(type="object", additionalProperties=False, required=["order", "opens", "it_is"], properties=dict(
+                    order=dict(type="string", maxLength=70), opens=dict(type="string", maxLength=70), it_is=dict(type="string", enum=KINDS_OF_WORK))), max_tokens=90, temperature=0, slot=2))
                 kind = "" if found["it_is"] == KINDS_OF_WORK[0] and not found["order"].strip() else found["it_is"]
+                if kind == KINDS_OF_WORK[0] and len(found["opens"].strip()) > 3 and found["opens"].strip().lower() in text.lower():       # then the program has a part in it
+                    kind = KINDS_OF_WORK[1]
             except (ValueError, KeyError):
                 pass
         self.judged = ((chat, text), kind)

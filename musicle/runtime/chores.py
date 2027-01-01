@@ -1,5 +1,6 @@
 """Connects what runs by itself with the window, the voice and the conversation: tasks, automations, downloads, workspaces and taking things back."""
 import json
+import re
 import threading
 import time
 import conversation
@@ -9,9 +10,12 @@ import localai
 import undo
 import workspaces
 from arrivals import Arrivals
+from pathlib import Path
 from jobs import ONE, TEXT
 from rpc import Problem
 
+# The places in the reports of his own file tools.
+PLACE = re.compile(r"(?:Wrote|Added it to|Created folder|Opened| to|read_file:|Found, the likeliest first:) ((?:desktop|documents|downloads|pictures|music|videos|home|[A-Za-z]:)/[^;\n]*?)(?=\.(?:\s|;|$)|/? \(changed| says:|;|$)")
 MANAGE = """A person speaks of the work of their assistant Jarvis. tasks are what he is doing or did last. What do they want?
 how far: they ask how it goes or what he is doing. pause, go on, cancel: for a task. take back: what he changed last shall be as it was before. save workspace: he shall remember which windows are open and where. open
 workspace: such a saved arrangement shall come back. automation off: something he does by himself shall no longer happen. something else: none of that, such as a question about a program, or what they themselves did.
@@ -22,7 +26,8 @@ whole: order as one complete sentence with refers_to written out by its name. No
 CALLED = """before is what a person and their assistant Jarvis said and did, the newest last. order is what the person says now, about a file, note or folder. Which one do they mean?
 name: what it is called and nothing more, such as Plans or letter.docx, without the folders above it. The name in order, when it has one. Otherwise, when order says inside, in it, in there, it, that, or names no place at all, the one that
 was made, written, named, opened or found last in before. Words like new note or file are no name. Empty when there is none.
-it_is: there already, or to be made now, when order itself asks for a new one."""
+it_is: there already, or to be made now, when order itself asks for a new one.
+means: order written out as one full sentence. When it says again, once more, the same, or yes, it is the last order of the person from before that is repeated, with the exact words that are to be written. Otherwise it is order itself, unchanged."""
 ABOUT_HIM = """before is what a person and their assistant Jarvis said, question is what the person asks now. about: Jarvis: how they allow, permit, set up or change something for Jarvis himself, such as what he may see or do, also when they only say “it” and he
 spoke of having no access, asked for leave or refused something before. a program: how something is done in a program, on a page or in Windows."""
 SIZE = """A person gives their assistant an order. said_later: their own words that it shall happen in the background, meanwhile, or while they do something else, copied from order. Empty when they say nothing of that, which is usual.
@@ -129,29 +134,56 @@ class Chores:
             said.pop()
         return said
 
+    def touched(self):
+        """The file or folder he had to do with last in this conversation, from what the tools reported. Nothing when the last thing he did was something else."""
+        import access
+        for m in reversed(self.app.chats.messages(self.app.thread)[-14:] if self.app.thread else []):
+            if m["role"] == "user":
+                continue
+            card = m["facts"].get("card") or {}
+            if card.get("type") == "files" and len(card.get("items", [])) == 1:
+                return access.pc.shown(Path(card["items"][0]["folder"], card["items"][0]["name"]))
+            if did := m["facts"].get("did"):
+                found = PLACE.findall(did)
+                for place in reversed(found):
+                    try:
+                        if access.pc.place(place).exists():
+                            return place
+                    except ValueError:
+                        continue
+                return ""
+        return ""
+
     def file_meant(self, text):
-        """(the order with the real place of the file it is about, that place). The model says what it is called, and where it lies is looked up. Of several the one they had to do with last is meant."""
+        """(the order with the real place of the file it is about, that place, the order in full words). The model says what it is called, and where it lies is looked up. Of several the one they had to do with last is meant."""
         import access
         import atlas
         import finder
         said = self.before(text)
         try:
-            got = self.small(CALLED, dict(before=said, order=text[:600]), 60, name=TEXT(70), it_is=ONE("there already", "to be made now"))
+            got = self.small(CALLED, dict(before=said, order=text[:600]), 240, name=TEXT(70), it_is=ONE("there already", "to be made now"), means=TEXT(600, 2))
         except (ValueError, KeyError):
-            return text, ""
+            return text, "", text
+        # Only an order that leaves everything open is written out. Any other stays as they said it.
+        if len(text.split()) < 6 and got["means"].strip():
+            text = got["means"].strip()
         name = got["name"].strip().strip("“”\"'").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        # They name none, so it is the one from just now. That is known and need not be guessed.
+        if name.rpartition(".")[0].lower() not in text.lower() or name.lower() not in text.lower() and not name.rpartition(".")[0]:
+            if got["it_is"] == "there already" and (place := self.touched()):
+                return f"{text}\n(What they mean is {place}, and it is there. Use this path as it stands.)", place, text
         if not name:
-            return text, ""
+            return text, "", text
         rows = [f for f in (finder.called(name) if access.given() else []) if name.lower() in (f["name"].lower(), f["name"].rpartition(".")[0].lower())]
         if not rows:
-            return (text if got["it_is"] == "to be made now" else f"{text}\n(They mean the one called {name}. Look for it with find_files.)"), ""
+            return (text if got["it_is"] == "to be made now" else f"{text}\n(They mean the one called {name}. Look for it with find_files.)"), "", text
         if got["it_is"] == "to be made now":
-            return f"{text}\n(One of that name is there already: {access.pc.shown(atlas.Path(rows[0]['folder'], rows[0]['name']))}.)", ""
+            return f"{text}\n(One of that name is there already: {access.pc.shown(atlas.Path(rows[0]['folder'], rows[0]['name']))}.)", "", text
         talked = json.dumps(said, ensure_ascii=False).replace("\\\\", "/").lower()
         files = [f for f in rows if f["kind"] != "folder"] or rows       # Kefka.md in the folder Kefka: nobody writes into a folder
         best = max(files, key=lambda f: (access.pc.shown(atlas.Path(f["folder"], f["name"])).lower() in talked, f["at"]))
         place = access.pc.shown(atlas.Path(best["folder"], best["name"]))
-        return f"{text}\n(What they mean is {place}, and it is there. Use this path as it stands.)", place
+        return f"{text}\n(What they mean is {place}, and it is there. Use this path as it stands.)", place, text
 
     def whole(self, text):
         """He works on it later and apart from the conversation, so the order has to stand alone."""

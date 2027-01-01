@@ -28,12 +28,22 @@ class Live:
         self.emit, self.seen = emit, seen
         self.lock, self.job = threading.Lock(), None
 
-    def begin(self, chat, title):
+    def begin(self, chat, title, screen=False):
+        """title: what they said. screen: he works in a window from the start. Otherwise a picture comes only with the first step that needs one, because whatever window is in front has nothing to do with a file."""
         self.end()
         with self.lock:
-            self.job = dict(chat=chat, steps=[], stop=threading.Event())
+            self.job = dict(chat=chat, steps=[], stop=threading.Event(), filming=False)
         self.emit("live", dict(chat=chat, kind="begin", title=title[:120]))
-        threading.Thread(target=self.film, args=(self.job,), daemon=True).start()
+        if screen:
+            self.roll()
+
+    def roll(self):
+        with self.lock:
+            job = self.job
+            if not job or job["filming"]:
+                return
+            job["filming"] = True
+        threading.Thread(target=self.film, args=(job,), daemon=True).start()
 
     def film(self, job):
         """Pictures as long as the task runs: fast while something moves, seldom while nothing does."""
@@ -68,8 +78,10 @@ class Live:
         if camera:
             camera.close()
 
-    def step(self, text):
-        if self.job:
+    def step(self, text, screen=False):
+        if screen:
+            self.roll()
+        if self.job and self.job["steps"][-1:] != [text[:90]]:       # a second try at the same thing is no new step to read
             self.job["steps"].append(text[:90])
             self.emit("live", dict(chat=self.job["chat"], kind="step", text=text[:90]))
 

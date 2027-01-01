@@ -72,6 +72,8 @@ class Names(unittest.TestCase):
 
 class Meant(unittest.TestCase):
     """“Inside can you write…” is about the note from before, and the place of it is looked up."""
+    last = ""
+
     def ask(self, name, rows, it_is="there already", did="write_file: Wrote desktop/b/Kefka.md."):
         import chores
         from types import SimpleNamespace as N
@@ -80,13 +82,23 @@ class Meant(unittest.TestCase):
         c.app, c.small = N(thread="t", chats=N(messages=lambda t: talk)), lambda *a, **k: dict(name=name, it_is=it_is)
         desk = os.path.realpath(access.pc.known_folder("desktop"))
         rows = [dict(name=n, folder=os.path.join(desk, f), kind=k, at=at) for n, f, k, at in rows]
-        with patch.object(access, "given", lambda: [Path("C:/")]), patch.object(finder, "called", lambda n, *a, **k: rows):
+        with patch.object(access, "given", lambda: [Path("C:/")]), patch.object(chores.Chores, "touched", lambda s: self.last), patch.object(finder, "called", lambda n, *a, **k: rows):
             return c.file_meant("Inside can you write 10 names")[0]
 
     def test_the_one_they_spoke_of_and_never_the_folder(self):
         rows = [("Kefka", ".", "folder", 9), ("Kefka.md", "a", "document", 8), ("Kefka.md", "b", "document", 1)]
         self.assertIn("desktop/b/Kefka.md", self.ask("Kefka", rows))
         self.assertIn("desktop/a/Kefka.md", self.ask("Kefka.md", rows, did="open_app: Obsidian is open"))
+
+    def test_without_a_name_it_is_the_one_from_just_now(self):
+        self.last = "desktop/b/list12.txt"
+        self.assertIn("desktop/b/list12.txt", self.ask("12.txt", [("12.txt", "a", "document", 9)]))
+
+    def test_places_in_reports(self):
+        import chores
+        for did, place in (("write_file: Added it to desktop/a b/list12.txt.", "desktop/a b/list12.txt"), ("move: Moved desktop/a/K.md to desktop/a/Ideas.md.", "desktop/a/Ideas.md"), ("read_file: desktop/v/K.md says:", "desktop/v/K.md")):
+            self.assertEqual(chores.PLACE.findall(did)[-1], place)
+        self.assertEqual(chores.PLACE.findall("press: Pressed New note; type: Typed it"), [])
 
     def test_an_invented_place_is_put_right(self):
         self.assertEqual(agent.real("C:\\Users\\Nobody Here\\Desktop\\a\\x.md"), "desktop/a/x.md")
