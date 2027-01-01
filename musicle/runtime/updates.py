@@ -17,13 +17,21 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.8.0"
+VERSION = "4.9.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
 PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "rooms.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.9.0", title="A galaxy of your own", items=[
+        "Galaxy is a space you walk through. Your ideas, goals and thoughts are stars, and so is what Jarvis remembers. Come near and a thing unfolds",
+        "Shift A adds ideas, goals, 3D models, pictures, documents, folders, websites, videos, sound, charts, whiteboards, code, timelines, tasks and widgets, right where you look",
+        "Move, turn, size, group, duplicate, connect and arrange them. Ctrl Z takes any of it back",
+        "Jarvis is at your side there and knows what you have chosen: “make this bigger”, “connect it with my shop”, “show me my idea about…”. That last one works from everywhere",
+        "What you put there he knows in every conversation, with its connections",
+        "Websites: he reads the page itself instead of a picture of it, goes through several things one after the other, and every number he tells really stood there",
+        "He changes nothing on a website that you did not ask for, and hands signing in over to you"]),
     dict(version="4.8.0", title="A place for everything", items=[
         "What he makes for you to use moves to the right side and stays there, with tabs, until you close it",
         "“What is in this folder” looks into the folder. “Find another one” goes on with what he showed you last",

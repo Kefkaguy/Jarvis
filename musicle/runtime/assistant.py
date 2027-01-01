@@ -352,6 +352,7 @@ class Brain:
         return plan
 
     mind = None
+    galaxy = None       # whether a message is about the space of their own ideas, see galaxy_talk.py
     beside = None       # (purpose, message) -> what is done beside them: guide, explain, watch_for, do, or nothing
 
     def remembered(self, message, context):
@@ -400,8 +401,10 @@ class Brain:
             if heard == "answer":
                 return self.settled(self.begin(asked[0], message), message, history, data=dict(state or {}, activity=context["activity"]), context=context)
         # Found out first and apart, so that only the habit it is about lies before him. Any other rubs off on what he does.
-        purpose, fits = _beside.submit(learned.purpose, message), _beside.submit(learned.meant, message)
+        purpose, fits, space = _beside.submit(learned.purpose, message), _beside.submit(learned.meant, message), _beside.submit(self.galaxy, message) if self.galaxy else None
         purpose, fits = purpose.result(), fits.result()
+        if space and space.result() and purpose != "rule" and not fits:
+            return dict(action="galaxy", reply="", family=context["family"], context=context["activity"], follow=False, **self.surroundings(dict(wants=message), history, dict(state or {}, activity=context["activity"]), context))
         habits = {fits: habits[fits]} if fits in habits else {}
         data = dict(
             time=clock.facts(last=(state or {}).pop("last_talk", 0)),

@@ -33,7 +33,7 @@ FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=Tru
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str), theme=("void", str), accent=("", str), orb=("closed", str), hud=(False, bool), hud_parts=("clock,next,task,pc,music,words", str), hud_screen=(0, int), keys=("{}", str), widgets=("", str),
-             widget_way=("auto", str), opening=(True, bool), dock=(True, bool), dock_width=(460, int), studio=("", str))
+             widget_way=("auto", str), opening=(True, bool), dock=(True, bool), dock_width=(460, int))
 WAYS = ("auto", "explain", "guide", "do")
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
@@ -367,22 +367,6 @@ class Desk(Files, Meeting):
         return dict(nodes=nodes, edges=edges)
 
     @method
-    def studio(self, name="", things=None, drop=False):
-        """The rooms of the 3D workspace."""
-        file = HOME / "rooms.json"
-        try:
-            rows = [r for r in json.loads(file.read_text(encoding="utf8")) if r.get("name")]
-        except (OSError, ValueError, AttributeError, TypeError):
-            rows = []
-        if name.strip():
-            rows = [r for r in rows if r["name"] != name.strip()]
-            if not drop:
-                good = [dict(id=str(t["id"])[:80], name=str(t["name"])[:80], at=[float(x) for x in t["at"]][:9]) for t in (things or [])[:60] if len(t.get("at", [])) == 9]
-                rows.insert(0, dict(name=name.strip()[:40], things=good))
-            components.write(file, rows[:40])
-        return rows
-
-    @method
     def chart_file(self, id):
         import numbers_
         return numbers_.chart(self.a.atlas.file(id))
@@ -578,7 +562,7 @@ class Desk(Files, Meeting):
         a = self.a
         vault, profile = a.brain.call("library"), a.brain.call("context", learn=False)
         chats = [a.chats.open(c["id"]) for c in a.chats.list(limit=10000)]
-        data = dict(profile=profile, habits=learned.load(), memory=vault, knowledge=a.mind.memories(all=True), projects=a.mind.projects(), days=a.brain.call("days", most=400)["days"], conversations=chats, calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
+        data = dict(profile=profile, habits=learned.load(), memory=vault, knowledge=a.mind.memories(all=True), projects=a.mind.projects(), days=a.brain.call("days", most=400)["days"], conversations=chats, galaxy=dict(things=a.galaxy.rows(), connections=a.galaxy.links()), calendar=a.agenda.rows("select * from events"), to_do=a.agenda.rows("select * from tasks"), votes=[dict(v) for v in lib.preferences(a.listener)])
         return self.save("Jarvis export.json", json.dumps(data, indent=1, ensure_ascii=False, default=str))
 
     # --- files for conversations

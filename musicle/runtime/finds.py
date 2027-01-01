@@ -188,14 +188,32 @@ def tidy():
 
 # --- 3D
 
-def sketches(thing):
+def sketches(thing, most=6):
     """Models that bear the name, the liked ones first. None that is too heavy to turn or not for everybody."""
     rows = ask("https://api.sketchfab.com/v3/search", type="models", q=thing, count=24).get("results", [])
     good = [r for r in rows if not r.get("isAgeRestricted") and re.fullmatch(r"[0-9a-f]{32}", r.get("uid", "")) and (r.get("faceCount") or 0) < 1_500_000]
     named = [r for r in good if words(thing) <= words(r.get("name") or "")] or [r for r in good if words(thing) & words(r.get("name") or "")] or good
     place = {r["uid"]: n for n, r in enumerate(rows)}
-    named.sort(key=lambda r: -((r.get("likeCount") or 0) ** .5) + 2.2 * place[r["uid"]])
-    return [dict(uid=r["uid"], name=(r.get("name") or thing)[:80], by=(r.get("user") or {}).get("displayName", "")[:60], url=f"https://sketchfab.com/3d-models/{r['uid']}") for r in named[:6]]
+    extra = lambda r: len(words(r.get("name") or "") - words(thing))       # “Dragon” comes before “Dragon Girl”
+    named.sort(key=lambda r: -((r.get("likeCount") or 0) ** .5) / (1 + .8 * extra(r)) + 2.2 * place[r["uid"]])
+    return [dict(uid=r["uid"], name=(r.get("name") or thing)[:80], by=(r.get("user") or {}).get("displayName", "")[:60], url=f"https://sketchfab.com/3d-models/{r['uid']}", picture=face(r)) for r in named[:most]]
+
+
+def face(row):
+    """The smallest picture of a model that is still worth looking at."""
+    shots = sorted(((i.get("width") or 0, i.get("url") or "") for i in (row.get("thumbnails") or {}).get("images", [])), key=lambda p: p[0])
+    return next((u for w, u in shots if w >= 200), shots[-1][1] if shots else "")
+
+
+def thumb(url):
+    """Such a picture as data, because the page itself reaches nothing outside."""
+    if urlparse(url).scheme != "https" or urlparse(url).hostname != "media.sketchfab.com":
+        raise Problem("That is not a picture of a model.")
+    r = _net.get(url, headers=AGENT, timeout=(5, 9))
+    r.raise_for_status()
+    if len(r.content) > 900_000 or not r.headers.get("content-type", "").startswith("image/"):
+        raise Problem("That is not a picture of a model.")
+    return f"data:{r.headers['content-type'].split(';')[0]};base64," + base64.b64encode(r.content).decode()
 
 
 def models(request):

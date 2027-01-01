@@ -36,6 +36,8 @@ each_of: only for several to look up: what they are, with everything that narrow
 
 SEVERAL = """words stand for what somebody wants to know something about. Are they the name of one single thing, such as “the tower of Pisa” or “the newest film”, or do they describe several that have to be looked up, such as “the five tallest towers” or “my films”?"""
 
+PICKS = """goal speaks of things and of how much, how long or how new they are. wants: one, when a single one is picked, such as “the cheapest book”. several, when it is about more than one, such as “the three cheapest books” or “each of the newest games”."""
+
 WHICH = """goal is about {each_of}. shown_here: whether this very page is a place that lists them: yes, also when it is only a part of them. no, when it shows others, or only mentions them, or one still has to go further to see them.
 names: each of them by its name, exactly as it stands on this page, in that order, as many as goal means and no others. Empty when shown_here is no."""
 
@@ -187,7 +189,9 @@ class Trip:
         if self.kind != "facts":
             self.changes = quick(CHANGES, dict(wish=self.goal), kind=ONE("looks", "changes"), changes=MANY(TEXT(50, 2), 4)).get("changes", [])
             self.to_change = list(self.changes)
-        self.compare = got["compare"] if got["facts"] else "no"
+        self.compare = got["compare"] if got["facts"] and got["facts"][0]["sort"] != "words" else "no"
+        if self.compare != "no" and quick(PICKS, dict(goal=self.goal), wants=ONE("one", "several")).get("wants") == "several":      # “the three cheapest” are a list and no winner
+            self.compare = "no"
         if self.kind != "a deed" or self.compare != "no":
             self.facts = {f["name"]: f["sort"] for f in got["facts"]}
             # A name that nobody said was made up, and then the page has to tell it.
@@ -527,7 +531,7 @@ class Trip:
                 self.take()
                 self.choose()
                 full = self.table and not self.open()
-                if full and self.kind == "facts" or (full or self.kind == "a deed" and self.steps) and (len(self.steps) != asked_at or self.brought and not self.to_change) and not self.still():      # nothing is missing, and nothing is left to do
+                if full and self.kind != "a deed" and not self.to_change and (self.kind == "facts" or self.chosen in ("", self.at)) or self.kind == "a deed" and self.steps and (len(self.steps) != asked_at or self.brought and not self.to_change) and not self.still():      # nothing is missing, and nothing is left to do
                     break
                 asked_at = len(self.steps)
                 if self.page and self.table and self.page.url.startswith("http"):

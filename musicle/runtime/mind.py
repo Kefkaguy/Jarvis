@@ -170,6 +170,7 @@ class Mind:
     def __init__(self, call, atlas, chats=lambda: None, *, notify=lambda: None):
         """call(op, ...) is the Rust memory. atlas finds by meaning. chats() gives the conversations. notify() tells the interface that something changed."""
         self.call, self.atlas, self.chats, self.notify = call, atlas, chats, notify
+        self.space = None                       # the galaxy of their own, see galaxy.py
         self._now, self.maybe = 0, (0, 0.)      # the project in front, and one that may be it
         self.signs = 0.                         # when something last spoke for the project in front
         self.front = ("", "", 0.)               # program, title, and since when they are in front
@@ -261,6 +262,11 @@ class Mind:
         said = [f for f in found.get("talk", []) if not chat or f["folder"] != chat][:3]
         if said:
             out["said_before"] = [dict(when=f"{datetime.fromtimestamp(f['at']):%d %B %Y}", text=f["text"]) for f in said]
+        if self.space:
+            try:
+                out.update(self.space.recall(text))
+            except Exception as problem:
+                print("Galaxy not recalled:", type(problem).__name__, str(problem)[:100])
         days = found.get("day", [])[:2]
         if days:
             out["those_days"] = [dict(day=f["name"], text=f["text"]) for f in days]

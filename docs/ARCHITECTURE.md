@@ -185,3 +185,19 @@ model say what the file is called and looks up where it is. `agent.real` puts ri
 - `listener.py` sends `partial` while somebody speaks, one reading at a time and none in a pause.
 - `Guard` in `ui.tsx` keeps a fault inside one page.
 - `chats.on_the_pc` is asked for every message, side by side with the habits, with what he did and showed last in view. There is no list of words before it any more.
+
+## Websites (4.9)
+
+- `page.py` reads a page through Windows UI Automation: Chrome and Edge describe the whole page with its address, also what lies further down, in about 50 ms. Lines come out like a table, controls have numbers, links their address. Pressing and filling in go the same way, so the mouse of the person stays where it is.
+- `surf.py` is one trip. `plan` settles which facts about which things are wanted, and each page fills that table. `holds` checks that a value stands on the page and belongs to that very thing. `onward` opens the page of the next thing by its link, without the model. `choose` compares in code. Several things are answered from the table itself.
+- A press that changes something has to be one of the changes the person asked for (`CHANGES`, `AFTER`, `BRINGS`). After that the older check for spending, sending and deleting still comes. Passwords, codes and checks for being human raise `Stop`, which asks the person and goes on afterwards.
+- The tool `chrome` of `agent.py` has `then`: what is to be done there. Searching uses `web.results` and no search site.
+- `reading.py` takes the words of such a window from the page and no longer from its picture. `is_russian` sorts out look-alikes.
+
+## Galaxy (4.9)
+
+- `galaxy.py` keeps things, connections, places and the conversation in `galaxy.sqlite`. Every change writes how it was before into `past`, 120 steps. Texts go to atlas as the source `space`, and `mind.recall` brings them into every conversation. Rooms of the old workspace are taken over once.
+- `galaxy_talk.py`: `WISH`, then `WHICH` (names with the first words under them), then only the form for what changes. “This” is always what is chosen, entries go and not their list, and something new only goes into what was named. `meant` decides for everything said elsewhere.
+- `ui/src/galaxy.ts` is the space. Cards are real HTML behind the canvas, seen through holes cut by invisible planes, so that models stand before and behind them correctly. Only the 16 nearest things are unfolded, all others are points in one draw call. The sky is painted once.
+- `ui/src/things.tsx` is what each kind shows, `pages/space.tsx` the page with the menu, the tools and the side.
+- From outside only the players of Sketchfab and YouTube may open in a frame (`view.PLAYER`).

@@ -22,6 +22,8 @@ from beside import Beside
 from chores import Chores
 from companion import Companion
 from computer import Computer, answer as about_the_pc, put as set_the_pc
+import galaxy
+import galaxy_talk
 import learned
 import mind
 import memory
@@ -148,6 +150,9 @@ class App(QMainWindow):
         self.atlas = atlas.atlas
         self.mind = self.brain.mind = mind.Mind(self.brain.call, self.atlas, lambda: self.chats, notify=lambda: bridge.emit("mind", {}))
         self.chats.learn = self.mind.reflect
+        self.galaxy = self.mind.space = galaxy.Galaxy(self.atlas, self.mind, bridge.emit, self)
+        self.galaxy_talk = galaxy_talk.Talk(self.galaxy, self.known)
+        self.brain.galaxy = self.chats.galaxy = self.galaxy_talk.meant
         self.minding = self.minded = 0.
         self.beside = Beside(self)
         self.brain.beside = self.chats.beside = self.beside_them
@@ -170,7 +175,7 @@ class App(QMainWindow):
         self.computer.start()
         self.companion = Companion(self)
         for prefix, service in (("app", self.desk), ("chats", self.chats), ("models", self.models), ("monitor", self.monitor), ("calendar", self.agenda), ("mail", self.mail),
-                                ("pc", self.computer), ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
+                                ("pc", self.computer), ("space", self.galaxy), ("spacetalk", self.galaxy_talk), ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
             bridge.service(prefix, service)
         self.know_model()
         self.grip = QSizeGrip(self)
@@ -868,15 +873,15 @@ class App(QMainWindow):
         self.activity = plan["context"]
         self.context = ("Family   /   " if plan["family"] else "") + (plan["context"] or "Local assistant")
         action = plan["action"]
-        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage")
+        self.waiting = action in ("search", "do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage", "galaxy")
         self.searching = self.waiting
         self.acting = self.waiting
         self.status = "Finding a match…" if action == "search" else "Working on it…" if self.waiting else "Jarvis"
-        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage") and self.said != (turn, plan["reply"]):
+        if action not in ("press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage", "galaxy") and self.said != (turn, plan["reply"]):
             self.say(plan["reply"], turn)
         if action == "search":
             self.told_chat(turn, "", music=dict(query=plan["topic"], **plan["direct"]))
-        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage"):
+        if action in ("do", "press", "open", "watch", "look_up", "weather", "calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage", "galaxy"):
             self.carry_out(plan, turn, text)
         elif action == "control" and plan["control"] == "undo" and self.chores.fresh():       # what he did himself a moment ago is meant, and not the program in front
             self.job(self.chores.take_back, lambda outcome: self.task_done(outcome, turn, text))
@@ -1184,6 +1189,11 @@ class App(QMainWindow):
                     done = dict(reply=learned.confirm(habit, conversation.script(plan["wants"]) == "Russian"), follow=False, music=None, did="learned a habit: " + habit["when"] + ": " + habit["does"])
                 elif kind in ("guide", "explain", "watch_for"):
                     done = self.beside.handle(kind, text, show)
+                elif kind == "galaxy":
+                    show("In your galaxy")
+                    done = dict(self.galaxy_talk.say(text, (), self.galaxy_talk.here), follow=True, music=None)
+                    self.view.bridge.emit("galaxy", dict(kind="go", focus=done["focus"], choose=done["choose"]))
+                    done["reply"] = done["say"]
                 elif kind in ("automate", "background", "manage"):
                     done = self.chores.handle(kind, text, show)
                 elif kind == "call_you":
@@ -1194,7 +1204,7 @@ class App(QMainWindow):
                     show("Checking the weather")
                     done = self.agent.weather_now(plan["place"], text)
             except Exception as problem:     # the longer way can still get there
-                if kind in ("calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage"):
+                if kind in ("calendar", "mail", "show", "teach", "guide", "explain", "watch_for", "call_you", "automate", "background", "manage", "galaxy"):
                     reason = getattr(problem, "message", "")
                     if not reason:
                         logging.getLogger("jarvis").warning("%s", kind, exc_info=True)
@@ -1604,6 +1614,8 @@ class App(QMainWindow):
             if self.chores.answers(text[:300], take=True):
                 return dict(outcome=dict(reply="", follow=False, music=None, did="answered a task"))
             here = chat or self.thread
+            if self.galaxy_talk.meant(text) and not (spoken and learned.purpose(text) == "rule"):       # what was typed was asked for that already
+                return dict(self.plan_for(text), action="galaxy")
             if here and self.chats.on_the_pc(here, text) == "take back what he did" and self.chores.fresh():
                 return dict(outcome=self.chores.take_back(conversation.script(text) == "Russian"))
             if here and self.chats.file_work(here, text) and not (len(text) > 60 and self.chores.worth_it(text)):
@@ -1939,6 +1951,7 @@ class App(QMainWindow):
         self.chores.close()
         self.computer.close()
         self.companion.close()
+        self.galaxy.close()
         self.atlas.close()
         task(self.mail.close)
         self.models.close()

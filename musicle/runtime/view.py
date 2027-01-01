@@ -6,13 +6,14 @@ import re
 from PySide6.QtCore import QFile, QIODevice, Qt, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWebEngineCore import QWebEngineSettings
+from PySide6.QtWebEngineCore import QWebEnginePermission, QWebEngineSettings, QWebEngineUrlRequestInterceptor
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from rpc import Bridge
 
 HERE = Path(__file__).resolve().parent
 FONTS = HERE.parent / "fonts"
-PLAYER = re.compile(r"https://sketchfab\.com/models/[0-9a-f]{32}/embed(\?[\w=&]*)?$")
+PLAYER = re.compile(r"https://(sketchfab\.com/models/[0-9a-f]{32}/embed|www\.youtube-nocookie\.com/embed/[\w-]{11})(\?[\w=&.]*)?$")
+HOME = b"https://jarvis.desktop.app/"       # YouTube's player wants to know which program it runs in
 FACES = {"Onest": "Onest.woff2", "Martian Mono": "MartianMono.woff2"}
 
 
@@ -29,6 +30,13 @@ def script(name):
     return ";\n".join([bytes(channel.readAll()).decode(), fonts(), (HERE / "ui" / name).read_text(encoding="utf8")])
 
 
+class Named(QWebEngineUrlRequestInterceptor):
+    """Says to the player of a video where it is shown. Nothing else is touched."""
+    def interceptRequest(self, info):
+        if info.requestUrl().host() == "www.youtube-nocookie.com":
+            info.setHttpHeader(b"Referer", HOME)
+
+
 class View(QWebEngineView):
     """Shows one bundle. It cannot navigate anywhere, read files or reach the network."""
 
@@ -38,8 +46,12 @@ class View(QWebEngineView):
         self.setContextMenuPolicy(Qt.NoContextMenu)
         self.bridge = Bridge(self)
         page = self.page()
-        # One thing from outside may be shown in a frame: Sketchfab's player. Frames have no bridge and cannot see the page around them.
+        # Two things from outside may be shown in a frame: the players of Sketchfab and of YouTube. Frames have no bridge and cannot see the page around them.
         page.navigationRequested.connect(lambda r: None if r.url().toString() == "about:blank" or not r.isMainFrame() and PLAYER.match(r.url().toString()) else r.reject())
+        self.named = Named(self)
+        page.setUrlRequestInterceptor(self.named)
+        # Walking through the galaxy takes the mouse along. The page itself may do that, a frame may not, and nothing else is ever allowed.
+        page.permissionRequested.connect(lambda p: p.grant() if p.permissionType() == QWebEnginePermission.PermissionType.MouseLock and not p.origin().host() else p.deny())
         page.setBackgroundColor(QColor("#070809"))
         for flag in (QWebEngineSettings.LocalContentCanAccessRemoteUrls, QWebEngineSettings.LocalContentCanAccessFileUrls):
             page.settings().setAttribute(flag, False)

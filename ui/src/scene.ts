@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { world } from './galaxy'
 
 const V = THREE.Vector3, rnd = (s: number) => () => { s = Math.imul(s ^ s >>> 15, 2246822519) + 1 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296 }
 const stuff = (color: any, o: any = {}) => new THREE.MeshStandardMaterial({ color, roughness: .55, metalness: .05, ...o }), mesh = (g: any, m: any) => new THREE.Mesh(g, m)
@@ -85,7 +85,7 @@ export async function mount(canvas: HTMLCanvasElement, data: any, calm: boolean)
   return () => { alive = false; watch.disconnect(); eye.disconnect(); controls.dispose(); scene.traverse((o: any) => { o.geometry?.dispose(); const m = o.material; (Array.isArray(m) ? m : m ? [m] : []).forEach((x: any) => { x.map?.dispose(); x.dispose() }) }); renderer.dispose(); renderer.forceContextLoss() }
 }
 /** What a description becomes, one unit tall at most, standing on the floor. */
-async function thingOf(data: any) {
+export async function thingOf(data: any) {
   let thing: any
   if (data.glb) { const raw = Uint8Array.from(atob(data.glb), c => c.charCodeAt(0)); thing = (await new GLTFLoader().parseAsync(raw.buffer, '')).scene } else thing = data.molecule ? molecule(data.molecule) : made(data.made)
   const box = new THREE.Box3().setFromObject(thing), size = box.getSize(new V()), mid = box.getCenter(new V()), hold = new THREE.Group(), inner = new THREE.Group(), k = 1 / Math.max(size.x, size.y, size.z, 1e-6)
@@ -93,28 +93,4 @@ async function thingOf(data: any) {
   thing.traverse((o: any) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true } })
   return hold
 }
-/** A room with a floor, in which things can be put, pulled, turned and sized. */
-function room(canvas: HTMLCanvasElement, o: any) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, .01, 200), things = new Map<string, any>()
-  renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap
-  scene.add(new THREE.HemisphereLight('#e6f2ff', '#2a2f36', 1.4)); const key = new THREE.DirectionalLight('#fff', 2.6); key.position.set(4, 7, 3); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7 }); scene.add(key)
-  const grid = new THREE.GridHelper(16, 32, o.ion, o.line); (grid.material as any).transparent = true; (grid.material as any).opacity = .13; scene.add(grid); const floor = mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: .34 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor)
-  camera.position.set(2.6, 2.1, 3.6); const look = new OrbitControls(camera, canvas); look.target.set(0, .4, 0); look.enableDamping = true; look.maxPolarAngle = 1.54; look.minDistance = .6; look.maxDistance = 24
-  const pull = new TransformControls(camera, canvas); pull.setSize(.8); scene.add((pull as any).getHelper ? (pull as any).getHelper() : pull); let dirty = 3, alive = true, at = '', n = 0
-  const stir = () => { dirty = 3 }; pull.addEventListener('dragging-changed', (e: any) => { look.enabled = !e.value }); pull.addEventListener('change', stir); look.addEventListener('change', stir)
-  const select = (k: string) => { at = k; k ? pull.attach(things.get(k)) : pull.detach(); o.picked(k); stir() }
-  const ray = new THREE.Raycaster(); let down: number[] = []
-  const press = (e: PointerEvent) => { down = [e.clientX, e.clientY] }, release = (e: PointerEvent) => { if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || (pull as any).dragging) return; const b = canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), camera); const hit = ray.intersectObjects([...things.values()], true)[0]; let g: any = hit?.object; while (g && !g.userData.key) g = g.parent; select(g?.userData.key ?? '') }
-  canvas.addEventListener('pointerdown', press); canvas.addEventListener('pointerup', release)
-  const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); stir() } }, watch = new ResizeObserver(fit); watch.observe(canvas)
-  // Drawn only when something moves. A room that stands still costs nothing.
-  const frame = () => { if (!alive) return; requestAnimationFrame(frame); look.update(); if (dirty > 0 && !document.hidden) { dirty--; renderer.render(scene, camera) } }; requestAnimationFrame(frame)
-  const clean = (g: any) => { scene.remove(g); g.traverse((x: any) => { x.geometry?.dispose(); (Array.isArray(x.material) ? x.material : x.material ? [x.material] : []).forEach((m: any) => { m.map?.dispose(); m.dispose() }) }) }
-  return {
-    async add(data: any, about: any, where?: number[]) { const g = await thingOf(data), k = 't' + ++n; if (!alive) return clean(g); g.userData = { key: k, ...about }; if (where) { g.position.set(where[0], where[1], where[2]); g.rotation.set(where[3], where[4], where[5]); g.scale.set(where[6], where[7], where[8]) } else { const a = things.size * 2.4, r = things.size ? .55 + .32 * Math.sqrt(things.size) : 0; g.position.set(Math.cos(a) * r * 1.5, 0, Math.sin(a) * r * 1.5) } things.set(k, g); scene.add(g); select(k); return k },
-    list: () => [...things.values()].map(g => ({ key: g.userData.key, id: g.userData.id, name: g.userData.name })), place: (k: string) => { const g = things.get(k); return [...g.position.toArray(), g.rotation.x, g.rotation.y, g.rotation.z, ...g.scale.toArray()] },
-    mode(w: string) { pull.setMode(w as any); stir() }, drop(k: string) { const g = things.get(k); if (!g) return; if (at === k) select(''); things.delete(k); clean(g); stir() }, clear() { select(''); things.forEach(clean); things.clear(); stir() },
-    stop() { alive = false; watch.disconnect(); look.dispose(); pull.detach(); pull.dispose(); things.forEach(clean); canvas.removeEventListener('pointerdown', press); canvas.removeEventListener('pointerup', release); renderer.dispose(); renderer.forceContextLoss() },
-  }
-}
-;(window as any).__scene = mount; (window as any).__room = room
+;(window as any).__scene = mount; (window as any).__world = world

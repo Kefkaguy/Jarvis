@@ -214,3 +214,12 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 - In the real window: both sentences from the owner's pictures, folders, a chart from a file and its changes in three steps, the side with tabs, board, web, 3D room with three things, two themes, start, small window. Orb and panel shown for a second on the
   desktop, with their flags read back. 53 sentences told apart: 52.
 - Not tried: words while speaking with a real voice, a second screen, dragging the orb, all shortcuts from other programs, a web with hundreds of points.
+
+## 4.9.0, websites and the galaxy
+
+- `test_surf.py` and `test_galaxy.py`, thirty checks without a browser, a window or a model.
+- Websites with the real model in an empty Chrome of its own beside the screen, pressed without mouse and keys: three books with price, stock and number (22 s), version and open issues of three projects found by himself (24 s), dates of the last three Python versions, the cheapest of eleven books, a basket, the height of the Eiffel Tower over a search field. All values compared with the pages.
+- The owner's sentence about the Roblox dashboard: he gets to the sign-in and asks for it. Behind it nothing was tried, because the test browser has no account.
+- Galaxy in the real window: start, flying, unfolding, Shift A with a Sketchfab search, pulling, copying, deleting, grouping, undo, turning rings, a YouTube video, whiteboard, charts, light theme, side conversation, and the way there from the command page. 60 pictures a second.
+- Wishes in the galaxy told apart: 26 of 30, whether something said elsewhere is about it: 24 of 26, both before the last corrections.
+- Not tried: walking with the captured mouse, hundreds of own things, files of the owner, sound files, sizes and turning by hand with the rings.

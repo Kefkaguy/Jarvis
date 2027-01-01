@@ -103,7 +103,7 @@ a rule: something for the future, every day, whenever something happens, or when
 something else: “tell me…”, “give me…” or “write me…” with no word about a file or inside, which is answered here in the conversation. Also a question how something is done or whether he may or can do it, also “how do I…”. And when they
 ask, tell or want to read something here in the conversation."""
 KINDS_OF_WORK = ["work on a file", "with a program or the PC", "find or show files", "a rule", "something else", "take back what he did", "another one of what he showed"]
-_beside = ThreadPoolExecutor(2, thread_name_prefix="habits")
+_beside = ThreadPoolExecutor(3, thread_name_prefix="habits")
 NAME = {"jarvis", "hey", "джарвис", "эй", "привет", "hi", "hello", "yo"}
 WORDS = dict(files="files", photos="pictures", sketch="3D models", model_3d="a 3D model", collection_3d="the 3D collection", chart="a chart", sliders="a tool with sliders", tool="a tool", drawing="a drawing", picture="a drawing", calendar="the calendar")
 MADE_BY = dict(files="files", photos="photo", sketch="model_3d", model_3d="model_3d", collection_3d="model_3d", chart="chart", sliders="sliders", tool="tool", drawing="drawing", picture="drawing")      # what draws such a card
@@ -134,6 +134,7 @@ class Chats:
         self.quiet, self.doing = None, None
         self.beside = lambda purpose, text: ""
         self.holds_task = lambda: False
+        self.galaxy = lambda text: False      # whether it is about the space of their own ideas
         self.judged = (("", ""), "")
         self.asked_by_task = lambda text: False     # whether this answers what one of his tasks asked
         self.waits = lambda: ""        # the question about a habit that is still open
@@ -444,7 +445,9 @@ class Chats:
             return way
         if self.holds_task():       # he asked something before he goes on, and this may be the answer
             return way
-        purpose = _beside.submit(learned.purpose, text)      # asked side by side, so that neither waits for the other
+        purpose, space = _beside.submit(learned.purpose, text), _beside.submit(self.galaxy, text)      # asked side by side, so that neither waits for the other
+        if self.act and space.result() and purpose.result() != "rule":
+            return way
         if chat and self.act and (self.file_work(chat, text) or self.on_the_pc(chat, text) == KINDS_OF_WORK[5]):
             return way
         if chat and self.on_the_pc(chat, text) in (KINDS_OF_WORK[2], KINDS_OF_WORK[6]):       # the long way knows how to show things
@@ -669,7 +672,7 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
         if known.get("notes") and few:
             lines.append("What you know about them: " + "; ".join(known["notes"]))
         # Small talk is no occasion to speak of work.
-        memo = {k: known[k] for k in (*([] if few else ["notes"]), *(() if small else ("project", "last_project", "other_recent_projects", "unfinished", "decided", "said_before", "those_days"))) if known.get(k)}
+        memo = {k: known[k] for k in (*([] if few else ["notes"]), *(() if small else ("project", "last_project", "other_recent_projects", "unfinished", "decided", "in_their_galaxy", "their_goals", "said_before", "those_days"))) if known.get(k)}
         if known.get("manner"):
             lines.append("How they want you to be. This comes before everything said above about your manner: " + "; ".join(known["manner"]))
         if known.get("noticed"):
@@ -705,7 +708,7 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
             if view and not out:
                 images = [view]
             if memo and not out and role == "user":
-                text = ("What you remember, for when it helps with their message. project: what they are on or speak of now, last_project: what they were on last. Use it when they come back to something, ask where they "
+                text = ("What you remember, for when it helps with their message. project: what they are on or speak of now, last_project: what they were on last. in_their_galaxy: ideas, goals and things they put there themselves, and what they connected with them. Use it when they come back to something, ask where they "
                         "left off or what was decided, and do not bring it up otherwise. What is not in here you do not remember, and you say so: " + json.dumps(memo, ensure_ascii=False)
                         + ("" if extra else f"\n\n---\nTheir message: {text}"))  + (f"\n\n{text}" if extra else "")
             if extra and not out:       # what was found stands right beside the question, there it is really used
