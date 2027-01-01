@@ -58,10 +58,10 @@ def see(task, data, image, most, side=1280, **fields):
                                         dict(type="object", additionalProperties=False, required=list(fields), properties=fields), max_tokens=most, temperature=0, slot=2))
 
 
-def explain(question, handle, name, take, selected=""):
+def explain(question, handle, name, take, selected="", project=""):
     """(what he says, marks)."""
     items, image, corner, _ = take(handle)
-    got = see(TELL, dict(question=question, program=name, about=about(name), **(dict(selected=selected[:2500]) if selected else {}), **monitors.context(), items=reading.listed(items)), image, 380,
+    got = see(TELL, dict(question=question, program=name, about=about(name), **(dict(selected=selected[:2500]) if selected else {}), **(dict(they_work_on=project) if project else {}), **monitors.context(), items=reading.listed(items)), image, 380,
               say=TEXT(520, 2), points=dict(type="array", maxItems=4, items=dict(type="object", additionalProperties=False, required=["n", "words", "note"], properties=dict(
                   n=dict(type="integer", minimum=1, maximum=max(1, len(items))), words=TEXT(60), note=TEXT(60)))))
     marks, seen = [], set()

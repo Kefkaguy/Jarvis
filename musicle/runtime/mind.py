@@ -133,6 +133,13 @@ def told_state(r):
     return "" if r["kind"] != "open" or not r["state"] else f" ({LIVING.get(r['state'], r['state'])}" + (f", they said: “{r['proof'][:80]}”" if r["state"] == "waiting" and r["proof"] else "") + ")"
 
 
+def in_words(r, project=""):
+    """An entry for the model. A task that rests stands apart with its own reason, or the reason of one is told of all."""
+    if r["kind"] == "open" and r["state"]:
+        return dict(task=r["body"], **(dict(project=project) if project else {}), state=LIVING[r["state"]], **(dict(this_one_waits_because_they_said=r["proof"][:90]) if r["state"] == "waiting" and r["proof"] else {}))
+    return r["body"] + (f" (in {project})" if project else "")
+
+
 def same_name(name, project):
     """“Snap an Egg”, “SnapEgg” and a folder whose text begins with that name are one thing."""
     a, b = "".join(words(name)), "".join(words(project["name"]))
@@ -250,7 +257,7 @@ class Mind:
             except (Problem, ValueError, OSError):
                 loose = loose[:4]
             if loose:       # with the name of their project, so that one is never taken for the other
-                out[name] = [r["body"] + told_state(r) + (f" (in {projects[r['project']]['name']})" if r["project"] in projects else "") for r in loose]
+                out[name] = [in_words(r, projects.get(r["project"], {}).get("name", "")) for r in loose]
         said = [f for f in found.get("talk", []) if not chat or f["folder"] != chat][:3]
         if said:
             out["said_before"] = [dict(when=f"{datetime.fromtimestamp(f['at']):%d %B %Y}", text=f["text"]) for f in said]
@@ -266,7 +273,7 @@ class Mind:
         if p["week"] >= 600:
             out["this_week"] = f"{p['week'] / 3600:.1f} hours"
         for kind, name in (("decision", "decided"), ("open", "unfinished"), ("goal", "aims")):
-            if (some := [r["body"] + told_state(r) for r in sorted(rows, key=lambda r: (r["state"] != "", -r["last"])) if r["kind"] == kind][:6]):
+            if (some := [in_words(r) for r in sorted(rows, key=lambda r: (r["state"] != "", -r["last"])) if r["kind"] == kind][:6]):
                 out[name] = some
         if p["folder"] and p["last"] > time.time() - 60 * DAY:
             try:

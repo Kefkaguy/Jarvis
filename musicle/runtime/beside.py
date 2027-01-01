@@ -112,7 +112,7 @@ class Beside:
             handle, name = self.meant(text, handle, name)
             if sight.private(handle, name):
                 return say(words["private"])
-            reply, marks = guide.explain(text, handle, name, self.app.agent.take, reading.selected(handle))
+            reply, marks = guide.explain(text, handle, name, self.app.agent.take, reading.selected(handle), self.project())
             self.ui(self.mark, marks, handle, max(9., 3.2 * len(marks) + .06 * len(reply)))
             return say(reply, follow=True, did=f"explained what is on the screen in {name}")
         if kind == "watch_for":
@@ -124,7 +124,7 @@ class Beside:
         # kind == "guide"
         if self.way() == "explain":
             show("Looking at your screen")
-            reply, marks = guide.explain(text, handle, name, self.app.agent.take, reading.selected(handle))
+            reply, marks = guide.explain(text, handle, name, self.app.agent.take, reading.selected(handle), self.project())
             self.ui(self.mark, marks, handle, 14.)
             return say(reply, follow=True, did=f"explained how it is done in {name}")
         self.ui(self.begin, text, handle, name)

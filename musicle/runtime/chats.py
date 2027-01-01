@@ -356,7 +356,7 @@ class Chats:
                 self.emit("chat", dict(chat=chat, kind="words", text=said))
             else:
                 began = time.monotonic()
-                for piece in self.stream(chat, warmth if not extra else .2, stop, facts, extra, view, way["request"]):
+                for piece in self.stream(chat, warmth if not extra else .2, stop, facts, extra, view, way["request"], way.get("about") in ("talk", "jarvis")):
                     said += piece
                     self.emit("chat", dict(chat=chat, kind="words", text=piece))
                 facts["seconds"] = round(time.monotonic() - began, 1)
@@ -556,7 +556,7 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
 
     # --- writing
 
-    def prompt(self, chat, extra="", view=None, meant=""):
+    def prompt(self, chat, extra="", view=None, meant="", small=False):
         """As much of the conversation as fits, latest first."""
         about = meant or next((b for r, b in self.rows("select role,body from messages where chat=? order by rowid desc limit 2", chat) if r == "user"), "")
         known = self.known(about, chat)
@@ -570,7 +570,8 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
         few = len(known.get("notes", [])) <= 16 and not known.get("chosen")
         if known.get("notes") and few:
             lines.append("What you know about them: " + "; ".join(known["notes"]))
-        memo = {k: known[k] for k in (*([] if few else ["notes"]), "project", "last_project", "unfinished", "decided", "said_before", "those_days") if known.get(k)}
+        # Small talk is no occasion to speak of work.
+        memo = {k: known[k] for k in (*([] if few else ["notes"]), *(() if small else ("project", "last_project", "other_recent_projects", "unfinished", "decided", "said_before", "those_days"))) if known.get(k)}
         if known.get("manner"):
             lines.append("How they want you to be. This comes before everything said above about your manner: " + "; ".join(known["manner"]))
         if known.get("noticed"):
@@ -626,13 +627,13 @@ a day or a week, such as "make a day plan for me" or "plan my day", is planning 
                 return seen
         return None
 
-    def stream(self, chat, warmth, stop, facts, extra="", view=None, meant=""):
+    def stream(self, chat, warmth, stop, facts, extra="", view=None, meant="", small=False):
         with conversation.session():
             headers = conversation.boot()       # the lock is only for starting, long answers must not block speech
         facts["model"] = localai.current()["name"]
         with conversation.local.post(conversation.URL + "/v1/chat/completions", headers=headers, stream=True, timeout=(10, 90), json=dict(
                 model="front", stream=True, temperature=warmth, top_p=.9, max_tokens=1400 if extra else ANSWER, id_slot=SLOT,
-                messages=self.prompt(chat, extra, view, meant))) as r:
+                messages=self.prompt(chat, extra, view, meant, small))) as r:
             if r.status_code == 400:
                 raise Problem("That is too much for one message.", "Send a shorter text or a smaller file.")
             r.raise_for_status()
