@@ -1,6 +1,7 @@
 // Shared controls. Everything can be reached and used from the keyboard.
 import { signal } from '@preact/signals'
 import type { ButtonHTMLAttributes, ComponentChildren, CSSProperties } from 'preact'
+import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Problem } from './bridge'
 
@@ -78,7 +79,8 @@ export function Over({ close, children, class: more = '', label }: { close: () =
     const all = [...box.current!.querySelectorAll<HTMLElement>('button:not(:disabled),input,textarea,select,a')], edge = e.shiftKey ? all[0] : all[all.length - 1]
     if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus() }
   }
-  return <div class="over" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={keys}><div ref={box} class={'dialog ' + more} role="dialog" aria-modal="true" aria-label={label}>{children}</div></div>
+  // Beside the page and not in it, because a list that fades at its edges would cut it off.
+  return createPortal(<div class="over" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={keys}><div ref={box} class={'dialog ' + more} role="dialog" aria-modal="true" aria-label={label}>{children}</div></div>, document.body)
 }
 export function Dialogs() {
   const a = asking.value

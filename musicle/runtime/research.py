@@ -291,6 +291,7 @@ RULES = """You looked this up on the web just now. sources holds what the pages 
 certain in this conversation.
 - Every name, title, figure and date in the answer must stand in the sources word for word. What you remember yourself is older than they are
   and often wrong, so leave it out. Fewer, certain points are better than a full list.
+- Say what was asked and stop. One thing asked for, such as a height, a price or a date, is one sentence. What else the sources tell about it stays out.
 - Put the number of the source right after each claim taken from it, like this [2], or [1][3] when several say it. Only numbers that exist.
 - Today is {today}. It is a fact, never doubt the date or call this year the future. Prefer newer sources where things change, and say when a
   figure is from if that matters.

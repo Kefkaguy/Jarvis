@@ -9,6 +9,7 @@ import time
 from PySide6.QtWidgets import QFileDialog
 import conversation
 import f5_voice
+import finds
 import learned
 import library as lib
 import memory
@@ -178,7 +179,7 @@ class Desk(Files, Meeting):
 
     @method
     def habits(self):
-        return [dict(h, does=learned.order(h), shown=learned.to_you(h["when"]), asks=learned.to_you(h["varies"])) for h in learned.load()]
+        return [dict(h, does=learned.order(h), shown=learned.to_you(learned.situations(h)), asks=learned.to_you(h["varies"])) for h in learned.load()]
 
     @method
     def habit(self, id, when="", does="", varies="", drop=False):
@@ -257,6 +258,10 @@ class Desk(Files, Meeting):
     def met(self):
         you.apply(self.a.brain.call, self.a.agenda)
         self.refreshed()
+
+    @method
+    def photo(self, id):
+        return finds.photo(id)
 
     @method
     def models3d(self):

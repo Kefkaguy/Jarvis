@@ -38,7 +38,7 @@ He asks before spending money, never types passwords or card numbers, does not s
 
 ## The internet is used for
 
-Music and videos, weather, downloads, and web searches when an answer needs them. For that, Jarvis writes short search words from your question. If you ask what a picture shows, those words can describe it, the picture itself stays here. The names of programs he does not know and of artists in your library are looked up once. What he sees on your screen is never searched for or sent. Speech, conversations, calendar, files and pictures stay on this PC. Gmail is read directly from Google once you connect it, and its text goes only to the local model.
+Music and videos, weather, downloads, and web searches when an answer needs them. Pictures you ask to see come from Wikipedia, Wikimedia Commons and Openverse, 3D models from Sketchfab, whose player runs in a closed frame in the conversation. They get only the words for what you want to see, and like any website your internet address. For that, Jarvis writes short search words from your question. If you ask what a picture shows, those words can describe it, the picture itself stays here. The names of programs he does not know and of artists in your library are looked up once. What he sees on your screen is never searched for or sent. Speech, conversations, calendar, files and pictures stay on this PC. Gmail is read directly from Google once you connect it, and its text goes only to the local model.
 
 ## Developers
 

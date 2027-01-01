@@ -94,6 +94,21 @@ For everything else (`tool`) the model writes A2UI Express, the short form of Go
 
 Beside the questions twelve thousand particles turn from one object into the next (`ui/src/morph.tsx`). `tools/make_shapes.py` made the clouds once from the 3D collection, they lie in `shapes.zip`.
 
+## Pictures and 3D from the internet
+
+`finds.py` turns a wish into the names of things (one thing with more about it stays one), then asks Wikipedia, Openverse and, when that is silent, Wikimedia Commons for pictures, and Sketchfab for models. Only titles that hold every word count. Pictures are fetched from four known hosts, written anew as JPG into the `pictures` folder (250 MB, oldest first out, deleted with the memory). Sketchfab runs in a sandboxed frame, the only address `view.PLAYER` lets through, one at a time and only while it can be seen. `cards.lead` gives the sentence beside a card, no model writes it.
+
+## Speaking and hearing
+
+`mouth.py` runs the voice and Whisper in a process of its own that ends when it was not needed for a while, because those libraries never give memory back. `memory.let_go` closes model servers that have gone to sleep.
+
+## Prompts kept ready
+
+The model server runs with `--no-cache-idle-slots`. Without it every change between two kinds of question read the whole prompt again (0.15 s against 0.8 s).
+
 ## Habits and facts
+
+Before the large decision two small questions are asked side by side: whether the message sets a rule, asks about one or neither (`learned.purpose`), and which habit it is about (`learned.meant`). Only that habit is put before the model, teaching is only possible when a rule is set, and questions are answered from the file (`learned.tell`). A new order comes on top of the old one unless they take it back.
+
 
 `learned.py` follows the memory guides of Anthropic (look into memory first, keep it tidy, change instead of adding) and OpenAI (everything can be seen, corrected and deleted). Teaching asks the model three small questions one after the other: what the rule is, whether it belongs to a known habit, and what will differ each time. A habit is stored as programs, other orders, special cases and that open question. When its situation comes up, `Brain.routine` asks the open question, `learned.today` fits the programs to the answer, and the usual task carries it out. `learned.settle` decides for every new fact whether it is lasting, known or replaces another, and `tidy` asks the same about old entries.

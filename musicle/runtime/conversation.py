@@ -140,9 +140,9 @@ def local_key():
         return {}
 
 
-def asleep(headers):
+def asleep(headers, url=""):
     try:
-        return bool(local.get(URL + "/props", headers=headers, timeout=2).json().get("is_sleeping"))
+        return bool(local.get((url or URL) + "/props", headers=headers, timeout=2).json().get("is_sleeping"))
     except (requests.RequestException, ValueError):
         return False
 
@@ -202,7 +202,7 @@ def boot(passive=False):
                     args[args.index("-t") + 1] = "8"
                     args[args.index("-m") + 1] = model["path"]
                     args[args.index("--alias") + 1] = "front"
-                    args += ["--log-disable", "--kv-unified", "--cache-ram", "512", "--ctx-checkpoints", "4", *memory.lean()]
+                    args += ["--log-disable", "--kv-unified", "--cache-ram", "128", "--no-cache-idle-slots", "--ctx-checkpoints", "2", *memory.lean()]
                     args += ["--mmproj", model["eyes"]] if model["eyes"] else ["--no-mmproj"]
                     with (HOME / "front.log").open("wb") as f:
                         proc = subprocess.Popen(args, stdout=f, stderr=f,

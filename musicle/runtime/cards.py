@@ -8,7 +8,7 @@ import json
 import re
 import conversation
 
-KINDS = ["collection_3d", "tool", "sliders", "chart", "drawing", "model_3d", "questions", "none"]
+KINDS = ["model_3d", "photo", "collection_3d", "tool", "sliders", "chart", "drawing", "questions", "none"]
 TEXT = lambda n, least=0: dict(type="string", maxLength=n, minLength=least)
 NUM = dict(type="number")
 
@@ -21,19 +21,30 @@ def many(item, least, most):
     return dict(type="array", minItems=least, maxItems=most, items=item)
 
 
-WHEN = """show: which interactive card belongs to the answer. Decide it from request, whatever about and kind are.
-  collection_3d: request asks which 3D models or things Jarvis has, has available or can show, or what other ones. The card is the whole list, so it is never none.
-  The conversation decides what a word means. Right after a 3D model, “show me a table” or “now a chair” means the thing itself in 3D, not data.
-  tool: they want something to use or play with here: a calculator, converter, quiz, flash cards, a timer to look at, a list or table to tick off, dice, a counter, a
-  dashboard. Always this when they ask for two or more things in one, such as a 3D model and a quiz. A reminder or alarm for later is no tool.
-  Planning their day, their own calendar, plans, to-do list, notes, mail and music are never a tool, because Jarvis keeps the real ones: then none, and kind is deed.
-  A table or list with data is only one when they say what it is about. Never for a bare “show me a table”.
-  sliders: how something grows, falls or changes with a quantity, such as compound interest, a loan, a braking distance: science, maths, loans, savings, speed. Only when there is a quantity to
-  play with, never for one sum with fixed numbers or for instructions.
-  chart: several numbers that are known and compared, or a development over time. drawing: they ask to draw or paint something, or a scheme
-  with pictures and arrows explains it better, such as how rain is made. model_3d: they want to see one thing, an animal, furniture, a building, a planet, a body or a molecule in 3D and
-  nothing else, or ask what it looks like in space. questions: “help me choose”, “which one suits me” and the like, where you must first know two to four things about them. Always before any search.
-  none for everything else, and always for small talk and for a question with one short answer that is no list."""
+WHEN = """Jarvis can show things right in the conversation. message is what the person said last, conversation came before it. show: which card message asks for, if any.
+  model_3d: 3D or model is said about the thing they want to see, or they want to turn it or see it from all sides: an animal, somebody from a game, a building, a planet, a molecule.
+  photo: they want to see something, or ask for a picture, photo or image of it, or how it looks, without a word about 3D: real pictures from the internet. “Show me a cat” is this, and “show
+  me a table” too. Right after a 3D model “show me a …” is meant in 3D again.
+  drawing: they say draw, paint or sketch, or a scheme with pictures and arrows explains it best, such as how rain is made.
+  collection_3d: they ask which 3D models or things there are, or what other ones.
+  tool: something to use or play with here: a calculator, converter, quiz, flash cards, a timer to look at, a list to tick off, dice, a counter, or several of these in one. A reminder or an
+  alarm is none.
+  sliders: how something grows, falls or changes with a quantity they could move, such as compound interest, a loan or a braking distance.
+  chart: several known numbers compared, or a development over time.
+  questions: “help me choose” and the like, where you must first know two to four things about them.
+  none: everything else, and that is most of it. Every question that words answer, such as how old, how many, who, why, what something costs or what to do. Small talk, his name, a sum such as 17 times 23 or five percent of 80. Everything
+  to be done on the PC, in a program or in the browser, music, mail, a search. Everything about their own calendar, plans, day, to-do list, reminders and notes, because Jarvis keeps the real ones.
+  What is on their screen. A yes or “do it”, unless a card was offered just before."""
+
+
+def wanted(conversation_before, message):
+    """Asked apart from the question what is to be done: a small model decides two things well one after the other, but not in one breath."""
+    try:
+        return json.loads(conversation.turn(WHEN, dict(conversation=conversation_before, message=message), dict(type="object", additionalProperties=False, required=["show"],
+                                            properties=dict(show=dict(type="string", enum=KINDS))), max_tokens=14, temperature=0, slot=3))["show"]
+    except (ValueError, KeyError):
+        return "none"
+
 
 ASKS = dict(
     sliders="""Make a small interactive model for the question. variables: one to four things the person can move, with sensible limits and start value. name is one
@@ -78,11 +89,30 @@ def sound(kind, card):
     return True
 
 
+def lead(kind, card, russian=False):
+    """What he says with a card. The card is the answer, so there is no speech around it, and no model that could invent one."""
+    name = ((card or {}).get("title") or (card or {}).get("name") or "").strip()
+    name = name[:1].upper() + name[1:] if kind in ("photo", "model_3d") else ""
+    if not card:
+        return dict(photo="Такой картинки я не нашёл, сэр.", model_3d="Такой модели я не нашёл, сэр.", drawing="Это я нарисовать не могу, сэр.").get(kind, "Не получилось, сэр. Скажите чуть иначе?") if russian else dict(
+            photo="I found no picture of that, sir.", model_3d="I found no model of that, sir.", drawing="That one I cannot draw, sir.").get(kind, "That did not work, sir. Could you put it a little differently?")
+    if kind == "questions":
+        return "Сначала пара вопросов, сэр." if russian else "A few questions first, sir."
+    if kind == "collection_3d":
+        return f"{card['count']} моделей у меня под рукой, сэр. Остальное найду в сети." if russian else f"{card['count']} I keep at hand, sir. Anything else I find on the net."
+    if name:
+        return f"{name}, сэр." if russian else f"{name}, sir."
+    return "Прошу, сэр." if russian else "There you are, sir."
+
+
 def make(kind, question, answer="", facts=""):
     """The data of one card, or None when nothing useful came out."""
     if kind == "model_3d":
-        import models3d
-        return models3d.find(question)
+        import finds
+        return finds.models(question)
+    if kind == "photo":
+        import finds
+        return finds.photos(question)
     if kind == "drawing":
         import pictures
         return pictures.draw(question)

@@ -5,6 +5,7 @@ adding a second one, and let the person see, correct and delete everything. Habi
 particular habit: what is meant, and what differs from one time to the next, is worked out when it is taught.
 """
 from datetime import datetime
+from difflib import get_close_matches
 import json
 import re
 import threading
@@ -22,23 +23,30 @@ TEACH = """A person teaches their PC assistant what to do from now on when they 
 places. conversation came before it and only tells what "it" or "that" means.
 when: the situation, short, as something about them, with every word that narrows it: "they want to cook", "they want to cook pasta", "they say good night". Only what they
 really say or do, not what he does.
-opens: which of programs he shall open then, every one they named for opening in request, not one he shall only mute, close or stop. programs are installed on the PC. Each is a program of its own, and a small word that stands between two
+opens: every program they want opened in request, not one he shall only mute, close, stop or turn off. Called as in programs when it stands there, otherwise in their own words. programs are installed on the PC. Each is a program of its own, and a small word that stands between two
 of them, such as in, is a misheard and.
 besides: everything else he shall then do, as an order to him, also opening anything that is not in programs, such as “open the calculator”. Empty only when opens says it all.
-added: whether that comes on top of what he does already, because they say too, also or as well.
 ask: what they want him to ask first, only when request speaks of asking, otherwise empty. never: when they say that he shall not ask."""
 
 MATCH = """An assistant has habits, each for a situation. new is a situation he was just told about. For every habit say how new relates to it.
 same: the same situation, in whatever words. kind: new is one kind of it, with a word more that narrows it: cooking pasta is a kind of cooking, a letter to the bank a kind of writing
 letters. other: everything else. Saying good night and wanting to cook have nothing to do with each other."""
 
+CHANGE = """before is what an assistant does. message is what the person says now. still_wanted: does what he does before still hold?
+yes: message only names more to do, or does not speak of before. “when I cook open the recipes”, “also dim the light when I cook”.
+no: message takes it back. “no, open the recipes when I cook”, “when I cook only open the recipes”, “I meant the recipes”, “don't dim the light when I cook”."""
+
 VARIES = """A person says when to their assistant again and again, on different days. always_same: whether it means the very same every time, such as saying good night, leaving, being
 back or wanting it dark. Work, sport, cooking, games, films and reading are not: it is another thing each time. varies: empty when always_same, otherwise what will be another thing each time, and good to know before he begins, in three to eight
 words that begin with what or which. They want to cook: "what they cook today". They want to train: "which muscles they train today". They want to work on something: "which project
 it is today". They want to play: "which game it is". It is about when and nothing else."""
 
-REPLY = """An assistant asked question, and heard is what the person said next, often only a word or two. answer: it names what it is this time, however short, such as a thing, a project, a kind
-or a name. never mind: they do not want it now. other: only when it is clearly a new order or a question of its own that has nothing to do with question."""
+REPLY = """An assistant asked question to know what it is this time. heard is what the person said next. What does heard do?
+names it: a thing, a project, a kind or a name that fits question, however short.
+order: something else is to be opened, played, shown or done.
+question: they ask something themselves.
+mood or need: how they are or what they need.
+never mind: they do not want it now."""
 
 NOW = """A person's assistant has a habit: when a certain thing is said, he opens these programs and does besides. Now they said what it is about today.
 belongs: for every program, whether a person would use it for today's thing. What helps with nearly everything, such as an assistant, a browser or notes, always belongs. A program made for
@@ -69,12 +77,17 @@ def store(rows):
 
 def shown():
     """For the prompts: every habit under its id, with what he has to ask first."""
-    return {h["id"]: f"when {h['when']}: {order(h)}" + (f" First he has to know: {h['varies']}." if h["varies"] else "")
+    return {h["id"]: f"when {situations(h)}: {order(h)}" + (f" First he has to know: {h['varies']}." if h["varies"] else "")
             + (f" Last time it was: {h['uses'][-1]['said']}." if h.get("uses") else "") for h in load()}
 
 
 def obj(**fields):
     return dict(type="object", additionalProperties=False, required=list(fields), properties=fields)
+
+
+def situations(h):
+    """Every way they put it when they taught him."""
+    return h["when"] + "".join(", or " + w.removeprefix("they ") for w in h.get("also", []))
 
 
 def listed(names):
@@ -92,18 +105,32 @@ def teach(request, conversation_before=(), programs=()):
     programs = list(programs)[:6]
     with _lock:
         rows = load()
-        ask = lambda task, data, **fields: json.loads(conversation.turn(task, data, obj(**fields), max_tokens=220, temperature=0, slot=1))
-        got = ask(TEACH, dict(conversation=list(conversation_before)[-3:], programs=programs, request=request), when=dict(type="string", pattern="^they [^\n]{3,110}$"),
-                  opens=dict(type="array", maxItems=len(programs), items=dict(type="string", enum=programs or ["none"])), besides=TEXT(300), added=dict(type="boolean"), ask=TEXT(120), never=dict(type="boolean"))
+        def ask(task, data, **fields):
+            for attempt in range(2):
+                try:
+                    return json.loads(conversation.turn(task, data, obj(**fields), max_tokens=260, temperature=.4 * attempt, slot=1))
+                except ValueError:
+                    if attempt:
+                        raise Problem("I did not catch that, sir.", "Could you say once more what I shall do, and when?") from None
+        got = ask(TEACH, dict(conversation=list(conversation_before)[-3:], programs=programs, request=request), when=dict(type="string", pattern="^they [^\n\"\\\\]{3,110}$"),
+                  opens=dict(type="array", maxItems=6, items=TEXT(40, 2)), besides=TEXT(300), ask=TEXT(120), never=dict(type="boolean"))
         tidy = lambda text: " ".join(text.split()).rstrip(".")
-        when, does = tidy(got["when"]), dict(opens=list(dict.fromkeys(got["opens"])), besides=tidy(got["besides"]))
+        known, other = {p.lower(): p for p in programs}, []
+        opens = []
+        for name in map(tidy, got["opens"]):
+            real = known.get(name.lower()) or next((known[n] for n in get_close_matches(name.lower(), known, 1, .84)), None)
+            if real:
+                opens.append(real)
+            elif name.lower() not in got["besides"].lower():        # the worker finds it on the PC when the time comes
+                other.append("open " + name)
+        when, does = tidy(got["when"]), dict(opens=list(dict.fromkeys(opens)), besides=". ".join(filter(None, [*other, tidy(got["besides"])])))
         something = bool(does["opens"] or does["besides"])
-        near = ask(MATCH, dict(new=when, habits={h["id"]: h["when"] for h in rows}), **{h["id"]: dict(type="string", enum=["other", "same", "kind"]) for h in rows}) if rows else {}
+        near = ask(MATCH, dict(new=when, habits={h["id"]: situations(h) for h in rows}), **{h["id"]: dict(type="string", enum=["other", "same", "kind"]) for h in rows}) if rows else {}
         h = next((h for how in ("same", "kind") for h in rows if near[h["id"]] == how), None)
         fresh = not h
+        if not something and not (h and (got["never"] or tidy(got["ask"]))):        # nothing came of it, so he does not say that it did
+            raise Problem("What shall I do then, sir?")
         if fresh:
-            if not something:
-                raise Problem("What shall I do then, sir?")
             h = dict(id=f"h{1 + max([int(r['id'][1:]) for r in rows], default=0)}", when=when, cases=[], uses=[], **does)
             h["varies"] = "" if got["never"] else tidy(got["ask"]) or open_question(ask(VARIES, dict(when=when, he_does=order(h)), always_same=dict(type="boolean"), varies=TEXT(90)))
             rows.append(h)
@@ -111,9 +138,11 @@ def teach(request, conversation_before=(), programs=()):
             h["cases"] = [c for c in h.get("cases", []) if c["only_for"].lower() != when.lower()][-5:] + [dict(only_for=when, **does)]
             h["varies"] = h["varies"] or f"whether {when}"
         elif something:
-            if got["added"]:
+            if ask(CHANGE, dict(before=order(h), message=request), still_wanted=dict(type="string", enum=["yes", "no"]))["still_wanted"] == "yes":       # what they taught is never dropped unasked
                 does = dict(opens=list(dict.fromkeys(h["opens"] + does["opens"])), besides=". ".join(filter(None, [h["besides"], does["besides"]])))
             h.update(does)
+        if not fresh and near[h["id"]] == "same" and when.lower() not in (h["when"].lower(), *[w.lower() for w in h.get("also", [])]):
+            h["also"] = [*h.get("also", []), when][-5:]     # another way to say it counts from now on as well
         if not fresh and (got["never"] or tidy(got["ask"])):
             h["varies"] = "" if got["never"] else tidy(got["ask"])
         h["at"] = time.time()
@@ -146,11 +175,25 @@ def today(key, detail):
     return order(dict(opens=list(dict.fromkeys(opens)), besides=". ".join(filter(None, besides))))
 
 
+TOLD = """open_point is what an assistant has to know about today. message is what the person said.
+words: the words of message that settle open_point, copied exactly. Empty when message leaves it open. For the open point “what they cook”, “I want to cook pasta” has pasta, “let's cook” has nothing."""
+
+
+def told(varies, message):
+    """The words that say already what he would have to ask, if there are any."""
+    try:
+        return json.loads(conversation.turn(TOLD, dict(open_point=varies, message=message[:300]), obj(words=TEXT(50)), max_tokens=30, temperature=0, slot=3))["words"]
+    except (ValueError, KeyError):
+        return ""
+
+
 def answered(question, heard):
     try:
-        return json.loads(conversation.turn(REPLY, dict(question=question, heard=heard), obj(it_is=dict(type="string", enum=["answer", "never mind", "other"])), max_tokens=30, temperature=0, slot=1))["it_is"]
-    except ValueError:
+        found = json.loads(conversation.turn(REPLY, dict(question=question, heard=heard), obj(heard_does=dict(type="string", enum=["names it", "order", "question", "mood or need", "never mind"])), max_tokens=30, temperature=0,
+                                            slot=1))["heard_does"]
+    except (ValueError, KeyError):
         return "other"
+    return {"names it": "answer", "never mind": found}.get(found, "other")
 
 
 def used(key, detail, task):
@@ -178,9 +221,62 @@ def drop(key):
         store([h for h in load() if h["id"] != key])
 
 
+PURPOSE = """message is what a person says to their PC assistant, often without punctuation. What is it?
+rule: they lay down what he does from now on, every time they say or do a certain thing, or correct such a rule. “when I write open Word”, “I meant, you should open Word”, “no, use Word when I write”.
+question about a rule: they ask what he, the assistant, does when they say or do a certain thing. “when I write what do you do”, “what happens if I say I'm leaving”, “hey when I say let's read what should you do”.
+order: one thing to do now or once, also a reminder for later, also with what they do meanwhile. “play jazz while I read”, “remind me when I'm home at 5”.
+other question: about the world, themselves or what they should do. “what should I do when I'm tired”, “when does it get dark”.
+remark: a greeting, a mood, what they do or like, or what they want to do now. “good morning”, “I want to write”, “I always read when it rains”."""
+WHICH = """situations is a list. message is what a person just said. Compare.
+message_is_about: what the person wants or does, in two to five words of your own. When they ask what happens when they say something, it is that something: “hey when I say
+let's eat what do you do” is eating.
+same_as: the situation that is the same activity as that. none when it is another activity, and that is the usual answer."""
+
+
+def purpose(message):
+    """rule, question or other. Asked apart from the large decision, which mixed them up, and a question must never change a habit."""
+    if len(message.split()) < 3:        # too short for both a situation and what to do in it
+        return "other"
+    try:
+        found = json.loads(conversation.turn(PURPOSE, dict(message=message[:400]), obj(message_is=dict(type="string", enum=[
+            "remark", "order", "rule", "question about a rule", "other question"])), max_tokens=26, temperature=0, slot=3))["message_is"]
+    except (ValueError, KeyError):
+        return "other"
+    if found == "question about a rule" and len(message.split()) < 5:       # “what do you do” names no situation
+        return "other"
+    return {"rule": "rule", "question about a rule": "question"}.get(found, "other")
+
+
+def meant(message):
+    """The habit for what they say, if there is one. The choices are the situations in words, because a small model picks a bare number when there is only one."""
+    rows = {to_you(situations(h)).removeprefix("you "): h["id"] for h in load()}
+    if not rows:
+        return ""
+    try:
+        return rows.get(json.loads(conversation.turn(WHICH, dict(situations=list(rows), message=message[:300]), obj(message_is_about=TEXT(50), same_as=dict(type="string", enum=["none", *rows])),
+                                                     max_tokens=110, temperature=0, slot=2))["same_as"], "")
+    except (ValueError, KeyError):
+        return ""
+
+
+def flowing(does):
+    return does[:1].lower() + re.sub(r"\. (?!When )(\w)", lambda m: " and " + m[1].lower(), does[1:].rstrip("."))
+
+
+def tell(key, russian=False):
+    """What he does in such a case, when they ask."""
+    h = next((h for h in load() if h["id"] == key), None)
+    if not h:
+        return "Этому вы меня ещё не научили, сэр." if russian else "You have not taught me that yet, sir."
+    does = to_you(flowing(order(h)))
+    if russian:
+        return f"Вот что, сэр: {does}." + (f" Сначала спрошу: {to_you(h['varies'])}." if h["varies"] else "")
+    return f"I {does}, sir." + (f" First I ask {to_you(h['varies'])}." if h["varies"] else "")
+
+
 def confirm(habit, russian=False):
     """What he says about it. Built from what was written, so he cannot claim more."""
-    does = habit["does"][:1].lower() + re.sub(r"\. (?!When )(\w)", lambda m: " and " + m[1].lower(), habit["does"][1:].rstrip("."))
+    does = flowing(habit["does"])
     if russian:
         return ("Запомнил, сэр: " if habit["fresh"] else "Поправил, сэр: ") + does + "." + (f" И каждый раз спрошу: {to_you(habit['varies'])}." if habit["varies"] else "")
     return ("Noted, sir. " if habit["fresh"] else "Changed, sir. ") + f"When {to_you(habit['when'])}, I {to_you(does)}." + (f" I shall ask each time {to_you(habit['varies'])}." if habit["varies"] else "")

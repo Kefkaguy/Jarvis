@@ -10,7 +10,9 @@ import threading
 from ranking import query, prepare, rank
 from conversation import route
 from discovery import choices
-from voice import say
+from mouth import mouth
+
+say = mouth.say
 import verification
 from intent import Input
 
@@ -56,12 +58,11 @@ def attach(app, ns):
     get = ns["get"]
 
     from urllib.parse import unquote
-    from voice import spoken, transcribe
 
     @app.post("/v1/assistant/speak")
     def speak(x: Live):
         from fastapi.responses import Response
-        return Response(speech.submit(spoken, x.request).result(), media_type="audio/wav")
+        return Response(speech.submit(mouth.spoken, x.request).result(), media_type="audio/wav")
 
     @app.post("/v1/transcribe")
     async def audio(request: Request):
@@ -73,21 +74,19 @@ def attach(app, ns):
                 raise HTTPException(413, "Recording too large")
             body.extend(chunk)
         try:
-            text, other = await run_in_threadpool(transcribe, bytes(body), unquote(request.headers.get("X-Names", ""))[:1500])
+            text, other = await run_in_threadpool(mouth.transcribe, bytes(body), unquote(request.headers.get("X-Names", ""))[:1500])
             return dict(request=text, also=other)
         except ValueError as e:
             raise HTTPException(422, str(e))
 
     @app.post("/v1/ears/wake")
     def wake_ears():
-        import hearing
-        workers.submit(hearing.awake)
+        workers.submit(mouth.awake)
         return dict(waking=True)
 
     @app.post("/v1/radio/warm")
     def warm():
         from conversation import infer
-        from voice import studio, warm_asr
 
         def models():
             # The chat model loads first so a fallback to Whisper sees the memory actually left.
@@ -96,10 +95,9 @@ def attach(app, ns):
                 if localai.enabled():
                     infer("Return ready.", {}, dict(status=dict(type="string", enum=["ready"])))
             finally:
-                warm_asr()
+                mouth.warm()
 
         workers.submit(models)
-        speech.submit(studio)
         return dict(warming=True)
 
     @app.post("/v1/radio/{sid}/pick")

@@ -3,6 +3,7 @@
 Nothing here matches particular phrases. The model decides what was asked, the
 Rust brain owns memory, and the desktop carries the action out.
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import subprocess
@@ -25,6 +26,8 @@ def action(kind, /, reply=STRING, **fields):
                 additionalProperties=False)
 
 
+_beside = ThreadPoolExecutor(4, thread_name_prefix="habits")
+NAME = {"jarvis", "hey", "джарвис", "эй", "привет", "ok", "okay", "yo"}
 # What works in any window by a scroll or one shortcut.
 CONTROLS = ["scroll_down", "scroll_up", "back", "refresh", "new_tab", "close_tab", "next_tab", "fullscreen", "escape", "enter",
             "page_down", "page_up", "home", "end", "copy", "paste", "undo", "select_all", "save"]
@@ -64,11 +67,10 @@ SCHEMA = dict(anyOf=[
 ])
 
 
-def schema(habits):
-    """With the habits he has, so that only a real one can be meant."""
-    if not habits:
-        return SCHEMA
-    return dict(anyOf=[action("routine", habit=dict(type="string", enum=list(habits)), today=STRING), *SCHEMA["anyOf"]])
+def schema(habits, rule=True):
+    """With the habit it is about, so that only a real one can be meant, and with teaching only when a rule is set."""
+    able = [a for a in SCHEMA["anyOf"] if rule or a["properties"]["action"].get("const") != "teach"]
+    return dict(anyOf=[*([action("routine", habit=dict(type="string", enum=list(habits)), today=STRING)] if habits else []), *able])
 
 TASK = """You are Jarvis, the listener's assistant on their own PC: composed, quick and capable, a British butler
 with dry wit who gets things done. Call them sir, or сэр in Russian. You control their music, their
@@ -88,7 +90,8 @@ redo an earlier request unless the latest message itself asks for that.
 Asking for different music than what is on, whatever the wording, is play. Just the next track is skip. If your reply would promise
 to play or switch anything, the action must be play, never talk.
 
-reply is what you say aloud: natural and short, one sentence, at most three for a real question.
+reply is what you say aloud: natural, direct and short, one sentence, at most two for a real question. The answer itself comes first, without repeating what they asked, without
+praise and without a closing offer.
 For controls a few words are enough. For play you have not found anything yet, so say what you will
 get for them in the future tense. Never claim to have done something that no action below does.
 
@@ -125,8 +128,8 @@ watch: they want to watch a video, clip or stream. Opening YouTube and playing, 
   only when they ask for the latest one. Music without a word about video, clip, watching or YouTube is play.
 parts, for press, control and open: take wants apart into every single thing that has to happen, one entry each, in order, as short orders such as “open Discord”. Two programs are two parts. Opening a
   program and then a project, map or page in it are two parts. One site in Chrome is one part.
-show: they want to see or use something you make right here in the conversation. card, one of: drawing, for a picture, scene or scheme you put together, also when they
-  ask whether you can draw. model_3d: one thing in 3D. collection_3d: which 3D models there are, or any 3D model without saying which. tool: a calculator, quiz, flash cards, a timer to
+show: they want to see or use something right here in the conversation. card, one of: photo: real pictures of something from the internet, for “show me a cat” and every picture, photo or
+  image they ask for. drawing: only when they say draw, paint or sketch, also when they ask whether you can. model_3d: one thing in 3D. collection_3d: which 3D models there are, or any 3D model without saying which. tool: a calculator, quiz, flash cards, a timer to
   look at, a list to tick off, dice. chart: numbers they compare. sliders: how something changes with a quantity. questions: help me choose. You can draw and show 3D, so never say
   that you cannot. Not for things on a website or inside another program.
 routine: only when habits_that_come_before_all_else is given, and then look there first. The latest message is the situation of one of them, in whatever words: “let's cook
@@ -343,6 +346,10 @@ class Brain:
         plan["follow"] = "?" in plan["reply"]
         return plan
 
+    def waits_for(self):
+        """The question about a habit he asked last, as long as it can still be answered."""
+        return self.asked[1] if self.asked and time.monotonic() - self.asked[2] < 300 else ""
+
     def decide(self, message, history, track, learn, active, state=None, on_reply=None):
         if history and history[-1].get("checkin"):
             plan = self.answered(history[-1]["assistant"], message, track, learn)
@@ -365,6 +372,8 @@ class Brain:
         previous = next((h["music"] for h in reversed(history) if h.get("music")), None)
         habits, asked = learned.shown(), self.asked
         self.asked = None
+        if asked and not {w for w in re.findall(r"\w+", message.lower())} - NAME:        # he was only called
+            self.asked, asked = asked, None
         if asked and habits.get(asked[0]) and time.monotonic() - asked[2] < 300:
             heard = learned.answered(asked[1], message)
             if not active():
@@ -373,6 +382,10 @@ class Brain:
                 return dict(action="talk", reply="Как скажете, сэр." if conversation.script(message) == "Russian" else "Very well, sir.", family=context["family"], context=context["activity"], follow=False)
             if heard == "answer":
                 return self.settled(self.begin(asked[0], message), message, history, data=dict(state or {}, activity=context["activity"]), context=context)
+        # Found out first and apart, so that only the habit it is about lies before him. Any other rubs off on what he does.
+        purpose, fits = _beside.submit(learned.purpose, message), _beside.submit(learned.meant, message)
+        purpose, fits = purpose.result(), fits.result()
+        habits = {fits: habits[fits]} if fits in habits else {}
         data = dict(
             time=clock.facts(last=(state or {}).pop("last_talk", 0)),
             name=context["name"],
@@ -394,9 +407,13 @@ class Brain:
             if on_reply and active() and kind in SPEAK_EARLY and not (kind == "play" and context["family"]):
                 on_reply(reply)
 
+        if purpose == "question":       # told from what is written down and not by the model, which would make something up
+            reply = learned.tell(fits, conversation.script(message) == "Russian")
+            return dict(action="talk", reply=reply, family=context["family"], context=context["activity"], follow=True)
+
         for attempt in range(2):
             try:
-                turn = json.loads(conversation.turn(TASK, data, schema(habits), early, temperature=.1 + .3 * attempt))
+                turn = json.loads(conversation.turn(TASK, data, schema(habits, purpose == "rule"), early, temperature=.1 + .3 * attempt))
                 break
             except ValueError:
                 if attempt:
@@ -487,7 +504,8 @@ class Brain:
         if not habit:
             return dict(turn, action="talk", reply=turn["reply"] or "I beg your pardon, sir?")
         said = lambda text: {w for w in re.findall(r"\w+", text.lower()) if len(w) > 2}
-        if habit["varies"] and not said(turn["today"]) & said(message) - said(habit["when"]):       # only what they really said about today counts
+        new = said(message) - said(habit["when"]) - NAME
+        if habit["varies"] and not (new and said(learned.told(habit["varies"], message)) & new):       # only what they really said about today counts
             reply = turn["reply"].strip()
             if "?" not in reply:
                 reply = f"Сначала скажите, сэр: {habit['varies']}?" if conversation.script(message) == "Russian" else f"Before I begin, sir: {habit['varies'].replace('they are', 'are you').replace('they', 'you').replace('their', 'your')}?"

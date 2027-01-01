@@ -2,6 +2,7 @@
 from pathlib import Path
 import base64
 import json
+import re
 from PySide6.QtCore import QFile, QIODevice, Qt, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
@@ -11,6 +12,7 @@ from rpc import Bridge
 
 HERE = Path(__file__).resolve().parent
 FONTS = HERE.parent / "fonts"
+PLAYER = re.compile(r"https://sketchfab\.com/models/[0-9a-f]{32}/embed(\?[\w=&]*)?$")
 FACES = {"Onest": "Onest.woff2", "Martian Mono": "MartianMono.woff2"}
 
 
@@ -36,7 +38,8 @@ class View(QWebEngineView):
         self.setContextMenuPolicy(Qt.NoContextMenu)
         self.bridge = Bridge(self)
         page = self.page()
-        page.navigationRequested.connect(lambda r: r.reject() if r.url().toString() != "about:blank" else None)
+        # One thing from outside may be shown in a frame: Sketchfab's player. Frames have no bridge and cannot see the page around them.
+        page.navigationRequested.connect(lambda r: None if r.url().toString() == "about:blank" or not r.isMainFrame() and PLAYER.match(r.url().toString()) else r.reject())
         page.setBackgroundColor(QColor("#070809"))
         for flag in (QWebEngineSettings.LocalContentCanAccessRemoteUrls, QWebEngineSettings.LocalContentCanAccessFileUrls):
             page.settings().setAttribute(flag, False)

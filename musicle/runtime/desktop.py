@@ -14,7 +14,9 @@ from chats import Chats
 from agenda import Agenda
 from mail import Mail
 from live import Live
+import finds
 import learned
+import memory
 import pc
 import you
 from desk import Desk
@@ -102,7 +104,7 @@ class App(QMainWindow):
         self.steps = []
         self.telling = None         # the turn that is being written into a conversation
         self.taste, self.tasting, self.tasted = "", False, (0, 0)
-        self.taste_facts, self.erasing, self.tidied = None, 0., time.monotonic() - 1500
+        self.taste_facts, self.erasing, self.tidied, self.roomy = None, 0., time.monotonic() - 1500, 0.
         self.read_out, self.step, self.typed_at, self.started = "", "", 0., time.monotonic()
         self.family_ids = None
         self.listened = 0
@@ -131,6 +133,7 @@ class App(QMainWindow):
         self.chats = Chats(self.chat_event, lambda text, chat: bridge.later(lambda: self.deed(text, chat)), self.known,
                            lambda: self.prefs.value("ui/keep", 0, type=int), self.sight, self.noticed, online,
                            lambda: self.prefs.value("brain/savechat", True, type=bool))
+        self.chats.waits = self.brain.waits_for
         self.chats.doing = lambda activity: self.brain.call("plan", track=None, learn=self.enabled("learn"), intent=dict(
             action="talk", reply="", topic="", family="keep", days=0, span=1, activity=activity))
         self.agenda = Agenda(lambda: bridge.emit("calendar", {}), lambda: self.brain.call("context", learn=False))
@@ -470,6 +473,7 @@ class App(QMainWindow):
         self.brain.call("clear")
         you.FILE.unlink(missing_ok=True)
         learned.FILE.unlink(missing_ok=True)
+        finds.forget()
         lib.clear_learning(self.listener)
         self.new_thread()
         self.sight.forget()
@@ -514,6 +518,7 @@ class App(QMainWindow):
         self.names = ", ".join(dict.fromkeys(w.replace(",", " ")[:40] for w in found if w))[:900]
 
     def sample(self):
+        self.make_room()
         if self.mail.connected() and time.monotonic() - self.mail_checked > 300:
             self.mail_checked = time.monotonic()
             self.job(self.mail.count, lambda _: None, lambda _: None)
@@ -582,6 +587,12 @@ class App(QMainWindow):
                 self.tasting = False
                 self.view.bridge.emit("taste", dict(done=self.tasted[0], whole=self.tasted[1], rest=True))
         task(study)
+
+    def make_room(self):
+        """Models that fell asleep are closed, so that Jarvis is small while nobody needs him."""
+        if time.monotonic() - self.roomy > 12 and not (self.model_busy or self.chats.running or self.waiting):
+            self.roomy = time.monotonic()
+            self.job(memory.let_go, lambda _: None, lambda _: None)
 
     def tidy_memory(self):
         """Now and then he goes through what he picked up himself and throws out what was only true that day or stands there twice."""

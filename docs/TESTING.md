@@ -126,3 +126,15 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 | Calendar sentences about a day that is different | 9 of 9 |
 | Facts worth keeping | 9 of 10, ten old entries tidied to two |
 | One processor core with the window open | command page 46 to 27 percent, other pages 42 to 6, hidden 2 |
+
+## 4.3
+
+| What | Result |
+|---|---|
+| Rule, question about a rule, or neither | 38 of 38 sentences |
+| Which habit a sentence is about | 37 of 39 |
+| New order on top of the old one or instead of it | 14 of 14 alone, 5 of 6 while teaching ("only open X" kept the song once) |
+| What is to be done, what is to be shown | 27 of 28, 34 of 34 |
+| Speech service at rest | 0.09 GB, before about 3 GB |
+| Model server | 1.4 GB awake, closed when asleep, starts in 2.6 s |
+| Not tested | the real microphone, a real Roblox Studio, habits in Russian beyond single sentences |

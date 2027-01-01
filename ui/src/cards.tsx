@@ -1,4 +1,5 @@
 // Cards in a conversation. One purpose each, and the words around them make sense without them.
+import { signal } from '@preact/signals'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call } from './bridge'
 import { Surface } from './a2ui'
@@ -74,6 +75,32 @@ function Model({ c }: { c: any }) {
     {!large && <Stage id={m.id} />}<small class="credit">{credit}</small>
     {shelf && <Shelf close={() => open(false)} pick={x => { open(false); call('app.card3d', { id: x.id }).then(swap).catch(complain) }} />}{large && <Over close={() => grow(false)} label={m.name} class="huge"><div class="row"><h2 class="grow" style="margin:0;text-transform:capitalize">{m.name}</h2><IconButton icon="x" label="Close" onClick={() => grow(false)} /></div><Stage id={m.id} class="big" /></Over>}</Frame>
 }
+const open = (address: string) => call('app.browse', { address }).catch(complain)
+function Photo({ id, alt, class: more, wide, tall }: { id: string; alt: string; class?: string; wide?: number; tall?: number }) {
+  const [src, set] = useState(''), [gone, lost] = useState(false)
+  useEffect(() => { let here = true; call('app.photo', { id }).then(d => here && set('data:image/jpeg;base64,' + d)).catch(() => here && lost(true)); return () => { here = false } }, [id])
+  return <span class={'f-photo ' + (more ?? '')} style={wide ? { aspectRatio: `${wide}/${tall}` } : undefined}>{src ? <img src={src} alt={alt} draggable={false} /> : gone ? <small class="dim">No longer kept</small> : null}</span>
+}
+/** Real pictures from the net: the first one large, the others beneath it. */
+function Photos({ c }: { c: any }) {
+  const [at, go] = useState(0), [large, grow] = useState(false), p = c.items[Math.min(at, c.items.length - 1)], from = [p.by, p.licence].filter(Boolean).join(', ')
+  const line = <div class="row f-line"><button type="button" class="link cut grow" title={p.url} onClick={() => open(p.url)}>{p.title}{from && <small>{from}</small>}</button><IconButton icon="max" label="Larger" onClick={() => grow(true)} /></div>
+  return <section class="card f-card"><button type="button" class="f-big" aria-label="Larger" onClick={() => grow(true)}><Photo key={p.id} id={p.id} alt={p.title} wide={Math.max(p.wide, p.tall * .8)} tall={p.tall} /></button>{line}
+    {c.items.length > 1 && <div class="f-strip">{c.items.map((x: any, i: number) => <button type="button" key={x.id} aria-label={x.title} aria-pressed={i === at} onClick={() => go(i)}><Photo id={x.id} alt="" /></button>)}</div>}
+    {large && <Over close={() => grow(false)} label={p.title} class="huge"><div class="row"><h2 class="grow cut" style="margin:0">{p.title}</h2><IconButton icon="x" label="Close" onClick={() => grow(false)} /></div><Photo id={p.id} alt={p.title} class="f-full" /><small class="credit">{from}</small></Over>}</section>
+}
+/** Only one foreign 3D player runs at a time, and only while it can be seen. Each of them takes a good part of the graphics card. */
+const playing = signal('')
+function Sketch({ c }: { c: any }) {
+  const me = useMemo(() => c.items[0].uid + Math.random(), [c]), [at, go] = useState(0), [large, grow] = useState(false), box = useRef<HTMLDivElement>(null), m = c.items[at], on = playing.value === me
+  useEffect(() => { playing.value = me; return () => { if (playing.value === me) playing.value = '' } }, [me])
+  useEffect(() => { let t = 0; const eye = new IntersectionObserver(e => { clearTimeout(t); if (!e[0].isIntersecting) t = window.setTimeout(() => { if (playing.value === me) playing.value = '' }, 6000) }); eye.observe(box.current!); return () => { eye.disconnect(); clearTimeout(t) } }, [me])
+  const turn = (d: number) => { go((at + d + c.items.length) % c.items.length); playing.value = me }
+  const player = <iframe key={m.uid} title={m.name} sandbox="allow-scripts allow-same-origin" allow="autoplay; fullscreen" referrerpolicy="no-referrer" src={`https://sketchfab.com/models/${m.uid}/embed?autostart=1&autospin=0&dnt=1&ui_theme=dark&ui_infos=0&ui_stop=0&ui_inspector=0&ui_help=0&ui_settings=0&ui_vr=0&ui_ar=0&ui_annotations=0&ui_watermark=0&ui_hint=0`} />
+  return <section class="card f-card"><div ref={box} class="f-player">{on && !large ? player : <button type="button" onClick={() => { playing.value = me }}><Icon name="models" /><span>{large ? '' : 'Show again'}</span></button>}</div>
+    <div class="row f-line"><button type="button" class="link cut grow" onClick={() => open(m.url)}>{m.name}<small>{m.by}, Sketchfab</small></button>{c.items.length > 1 && <><IconButton icon="back" label="Previous" onClick={() => turn(-1)} /><small class="mono dim">{at + 1} / {c.items.length}</small><IconButton icon="next" label="Next" onClick={() => turn(1)} /></>}<IconButton icon="max" label="Larger" onClick={() => { playing.value = me; grow(true) }} /></div>
+    {large && <Over close={() => grow(false)} label={m.name} class="huge"><div class="row"><h2 class="grow cut" style="margin:0">{m.name}</h2><IconButton icon="x" label="Close" onClick={() => grow(false)} /></div><div class="f-player f-full">{player}</div></Over>}</section>
+}
 /** Shown as a picture file, so nothing inside it could run even if it tried. */
 function Picture({ c }: { c: any }) {
   const src = useMemo(() => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(c.svg ?? ''), [c.svg])
@@ -98,6 +125,8 @@ export function Card({ c, used }: { c: any; used?: boolean }) {
   if (c.type === 'music') return <Tune c={c} />
   if (c.type === 'model_3d') return <Model c={c} />
   if (c.type === 'calendar') return <Days c={c} />
+  if (c.type === 'photos') return <Photos c={c} />
+  if (c.type === 'sketch') return <Sketch c={c} />
   if (c.type === 'picture') return <Picture c={c} />
   if (c.type === 'collection_3d') return <Collection c={c} />
   if (c.type === 'tool') return <section class="card"><Surface message={c.a2ui} id={c.id} draw={DRAW} /></section>

@@ -123,6 +123,21 @@ class Conversations(unittest.TestCase):
         self.chats.outcome(chat, "Done, sir.")
         self.assertEqual(self.chats.open(chat)["messages"][-1]["body"], "Done, sir.")
 
+    def test_habits_come_before_the_large_question(self):
+        import learned
+        rows = [dict(id="h1", when="they want to code", cases=[], uses=[], opens=["Claude"], besides="", varies="which project it is today")]
+        with patch.object(learned, "load", lambda: rows), patch.object(learned, "purpose", lambda t: "question" if "what do you" in t else "other"), \
+             patch.object(learned, "meant", lambda t: "h1" if "code" in t else ""), patch.object(learned, "answered", lambda q, t: "answer" if t == "the game" else "other"):
+            self.say("I want to code", deed=True)
+            self.assertEqual(self.deeds, ["I want to code"])
+            self.chats.waits = lambda: "Which project is it?"
+            self.say("the game", deed=True)
+            self.assertEqual(self.deeds[1:], ["the game"])
+            chat = self.say("what do you do when I want to code")
+            self.assertEqual(self.chats.open(chat)["messages"][-1]["body"], "I open Claude, sir. First I ask which project it is today.")
+            self.say("Hello")
+            self.assertEqual(len(self.deeds), 2)
+
     def test_search_rename_export_delete(self):
         one = self.say("How do volcanoes work?")
         self.say("Рецепт борща")
@@ -760,15 +775,39 @@ class Learned(unittest.TestCase):
         self.answers = [self.rule("they say good night", besides="lock the PC"), dict(h1="other"), dict(always_same=True, varies="what they cook today")]
         h = L.teach("y")
         self.assertEqual(([r["id"] for r in L.load()], h["varies"]), (["h1", "h2"], ""))
-        self.answers = [self.rule("they want to code", ["VS Code"]), dict(h1="same", h2="other")]
+        self.answers = [self.rule("they want to code", ["VS Code"]), dict(h1="same", h2="other"), dict(still_wanted="no")]
         L.teach("no, open VS Code instead", (), ["VS Code"])
         self.assertEqual([r["opens"] for r in L.load()], [["VS Code"], []])
         self.answers = [self.rule("they want to dance"), dict(h1="other", h2="other")]
         with self.assertRaises(Problem):        # a rule without a deed is none
             L.teach("z")
+        self.answers = [self.rule("they want to go on with the game", besides="play music"), dict(h1="same", h2="other"), dict(still_wanted="yes")]
+        L.teach("play music too when I go on with the game")
+        self.assertEqual((L.load()[0]["opens"], L.load()[0]["besides"], L.load()[0]["also"]), (["VS Code"], "play music", ["they want to go on with the game"]))
+        self.answers = [self.rule("they want to code"), dict(h1="same", h2="other")]
+        with self.assertRaises(Problem):        # nothing came of it, so he may not say that it did
+            L.teach("x")
         L.drop("h1")
         L.change("h2", "they say good night", "Dim the screen.", "")
         self.assertEqual([L.order(r) for r in L.load()], ["Dim the screen."])
+
+    def test_a_question_is_answered_from_what_is_written(self):
+        L = self.learned
+        L.store([dict(id="h1", when="they want to code", cases=[], uses=[], opens=["Claude"], besides="play music", varies="which project it is today")])
+        self.assertEqual(L.tell("h1"), "I open Claude and play music, sir. First I ask which project it is today.")
+        self.assertEqual(L.tell(""), "You have not taught me that yet, sir.")
+        self.answers = [dict(message_is="question about a rule"), dict(message_is="question about a rule"), dict(message_is="rule"), dict(message_is="remark")]
+        self.assertEqual([L.purpose(m) for m in ("what do you do when I want to code", "what do you do", "when I code open Claude", "I want to code")], ["question", "other", "rule", "other"])
+        self.assertEqual(L.purpose("good night"), "other")       # too short to be a rule, the model is not even asked
+        self.answers = [dict(message_is_about="coding", same_as="want to code"), dict(message_is_about="eating", same_as="none")]
+        self.assertEqual([L.meant("let's code"), L.meant("I am hungry")], ["h1", ""])
+
+    def test_teaching_is_only_possible_when_a_rule_is_set(self):
+        import assistant
+        kinds = lambda s: [a["properties"]["action"]["const"] for a in s["anyOf"]]
+        self.assertNotIn("teach", kinds(assistant.schema({}, False)))
+        self.assertIn("teach", kinds(assistant.schema({}, True)))
+        self.assertEqual(kinds(assistant.schema({"h1": "x"}, False))[0], "routine")
 
     def test_facts_are_kept_once(self):
         L = self.learned
@@ -839,6 +878,50 @@ class Shapes(unittest.TestCase):
         self.assertEqual(len(base64.b64decode(you.Meeting().shape("fox"))), 12000 * 7)
         with self.assertRaises(Problem):
             you.Meeting().shape("../you.py")
+
+class Finds(unittest.TestCase):
+    """Pictures and 3D models from the internet."""
+
+    def test_only_what_was_asked_for(self):
+        import finds
+        rows = dict(results=[dict(id="0" * 36, title=a, creator="x", url="u", foreign_landing_url="p", license="by", thumbnail="https://api.openverse.org/t") for a in ("Anime demonstration", "A red fox", "Red car")])
+        with patch.object(finds, "ask", lambda *a, **k: rows):
+            self.assertEqual([p["title"] for p in finds.commons("red fox")], ["A red fox"])
+
+    def test_pictures_come_from_known_places_only(self):
+        import finds
+        with patch.object(finds._net, "get", side_effect=AssertionError("asked")):
+            for src in ("http://upload.wikimedia.org/a.jpg", "https://example.com/a.jpg", "file:///c:/a.jpg"):
+                self.assertIsNone(finds.fetched(dict(src=src, title="", by="", url="")))
+
+    def test_one_thing_stays_one(self):
+        import finds
+        answer = dict(separate=1, said=["Ivy", "from Deadlock"], search=["Ivy", "Deadlock"], molecule="")
+        with patch.object(conversation, "turn", lambda *a, **k: json.dumps(answer)):
+            self.assertEqual(finds.meant("show me Ivy from Deadlock")[:2], (["Ivy from Deadlock"], ["Ivy Deadlock"]))
+
+    def test_a_card_gets_a_short_sentence(self):
+        import cards
+        self.assertEqual(cards.lead("photo", dict(title="cat")), "Cat, sir.")
+        self.assertEqual(cards.lead("photo", None), "I found no picture of that, sir.")
+        self.assertEqual(cards.lead("tool", dict(title="x")), "There you are, sir.")
+
+    def test_only_the_player_may_be_framed(self):
+        import view
+        good = "https://sketchfab.com/models/" + "a1" * 16 + "/embed?autostart=1"
+        self.assertTrue(view.PLAYER.match(good))
+        for bad in (good.replace("https", "http"), good.replace(".com", ".com.evil.io"), "https://sketchfab.com/login", good + "&u=https://x.io"):
+            self.assertFalse(view.PLAYER.match(bad), bad)
+
+
+class Mouth(unittest.TestCase):
+    def test_frames(self):
+        import io
+        import mouth
+        pipe = io.BytesIO()
+        mouth.send(pipe, threading.Lock(), dict(op="say", text="Да, сэр"), b"\0\1sound")
+        pipe.seek(0)
+        self.assertEqual(mouth.receive(pipe), (dict(op="say", text="Да, сэр"), b"\0\1sound"))
 
 
 if __name__ == "__main__":

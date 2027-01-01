@@ -46,8 +46,6 @@ async def lifespan(app):
             db.execute("alter table judgments add column artist text default ''")
 
     # Matching music by meaning is only used by other programs through this service, so it loads with their first request.
-    import hearing
-    threading.Thread(target=hearing.tidy, daemon=True).start()
     yield
     sessions.clear()
 
@@ -303,7 +301,8 @@ def speak(sid: str, revision: int):
         text = s.get("spoken") or reply(s)
         live = s.get("live")
     if live:
-        from voice import say
+        from mouth import mouth
+        say = mouth.say
 
         return Response(say(text), media_type="audio/wav")
     return Response(speech(text), media_type="audio/wav")
