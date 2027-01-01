@@ -10,11 +10,17 @@ import undo
 import workspaces
 from arrivals import Arrivals
 from jobs import ONE, TEXT
+from rpc import Problem
 
 MANAGE = """A person speaks of the work of their assistant Jarvis. tasks are what he is doing or did last. What do they want?
 how far: they ask how it goes or what he is doing. pause, go on, cancel: for a task. take back: what he changed last shall be as it was before. save workspace: he shall remember which windows are open and where. open
 workspace: such a saved arrangement shall come back. automation off: something he does by himself shall no longer happen. something else: none of that, such as a question about a program, or what they themselves did.
 name: the name of the workspace or what the task or automation is about, as they said it, otherwise empty."""
+WHOLE = """before is what a person and their assistant Jarvis said and did, the newest last. order is what the person says now. Somebody who has not read before shall carry it out.
+refers_to: the name of the file, folder, program or thing from before that order goes on with when it says inside, in it, it, there, that or names no place at all. Empty when order says everything itself.
+whole: order as one complete sentence with refers_to written out by its name. Nothing else changed or added, in the language of order."""
+SIZE = """A person gives their assistant an order. said_later: their own words that it shall happen in the background, meanwhile, or while they do something else, copied from order. Empty when they say nothing of that, which is usual.
+pieces: what has to be got done, each in two to five words. Things to be looked up count one each, comparing is one, a file or message as the result is one. Adding something to a file, with what has to be looked up for it, is one piece."""
 ANSWER = """One of Jarvis's tasks asked a person question. heard is what they say next. it_is: an answer: it says yes or no to question or tells what was asked for. something else: a new order, a question or a remark of its own."""
 
 
@@ -110,6 +116,28 @@ class Chores:
     def small(self, task, data, most=60, **fields):
         return json.loads(conversation.turn(task, data, dict(type="object", additionalProperties=False, required=list(fields), properties=fields), max_tokens=most, temperature=0, slot=3))
 
+    def whole(self, text):
+        """He works on it later and apart from the conversation, so the order has to stand alone."""
+        try:
+            said = [dict(who="they" if m["role"] == "user" else "Jarvis", said=m["body"][:300], **({"did": m["facts"]["did"][:200]} if m["facts"].get("did") else {})) for m in self.app.chats.messages(self.app.thread)[-8:]] if self.app.thread else []
+            if said and said[-1]["said"][:60] == text[:60]:       # these very words
+                said.pop()
+            if not said:
+                return text
+            got = self.small(WHOLE, dict(before=said, order=text[:700]), 300, refers_to=TEXT(90), whole=TEXT(900, 4))
+            name = got["refers_to"].strip()
+            return got["whole"] + (f" (It is about {name}.)" if name and name.rsplit("/", 1)[-1].lower() not in got["whole"].lower() else "")
+        except (ValueError, KeyError, Problem):
+            return text
+
+    def worth_it(self, text):
+        """A single thing is done at once. Only what takes several pieces, or shall not be waited for, becomes a task of its own."""
+        try:
+            got = self.small(SIZE, dict(order=text[:700]), 120, said_later=TEXT(60), pieces=dict(type="array", minItems=1, maxItems=8, items=TEXT(50, 2)))
+            return len(got["said_later"]) > 3 and got["said_later"].lower() in text.lower() or len(got["pieces"]) > 2
+        except (ValueError, KeyError):
+            return False
+
     def answers(self, text, take=False):
         """Whether this answers a task that asked. take: then it goes there."""
         job = self.jobs.asking()
@@ -150,11 +178,11 @@ class Chores:
         ru = conversation.script(text) == "Russian"
         say = lambda reply, did="": dict(reply=reply, follow=False, music=None, did=did)
         if kind == "background":
-            self.jobs.add(text, chat=self.app.thread)
+            self.jobs.add(self.whole(text), chat=self.app.thread)
             return say("Займусь этим, сэр." if ru else "I am on it, sir.", f"started a task in the background: {text[:120]}")
         if kind == "automate":
             show("Setting that up")
-            f = flows.make(text)
+            f = flows.make(self.whole(text))
             self.send()
             return say(f"Запомнил, сэр: {f['name']}. Найдёте под Tasks." if ru else f"{flows.told(f)}: {f['do'].rstrip('.')}. It is set, sir.", f"set up the automation {f['name']}")
         rows, got = self.jobs.listed()[:8], self.meant(text) or dict(they_want="how far", name="")

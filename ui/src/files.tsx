@@ -6,10 +6,11 @@ import { size, when } from './format'
 import { shape, start } from './morph'
 import { Button, complain, Icon, IconButton, toast } from './ui'
 
+const FOLDER = 'folder'
 interface Found { id: number; name: string; folder: string; kind: string; size: number; at: number; match?: string; text?: string }
 interface Label { name: string; path: string; at: number[]; hits: number; files: number; level: number }
-const ICON: Record<string, string> = { document: 'file', picture: 'image', video: 'video', audio: 'music', code: 'bolt', model: 'models', archive: 'archive', program: 'panel', other: 'file' }
-const MANY: Record<string, string> = { document: 'Documents', picture: 'Pictures', video: 'Videos', audio: 'Audio', code: 'Code', model: '3D', archive: 'Archives', program: 'Programs', other: 'Other' }
+const ICON: Record<string, string> = { document: 'file', picture: 'image', video: 'video', audio: 'music', code: 'bolt', model: 'models', archive: 'archive', folder: 'folder', program: 'panel', other: 'file' }
+const MANY: Record<string, string> = { document: 'Documents', picture: 'Pictures', video: 'Videos', audio: 'Audio', code: 'Code', model: '3D', archive: 'Archives', folder: 'Folders', program: 'Programs', other: 'Other' }
 const inside = (folder: string, top: string) => folder === top || folder.startsWith(top + '\\')
 
 /** Only one tree lives at a time, and only while it can be seen. */
@@ -58,7 +59,7 @@ export function FileList({ items, near, point, most = 6 }: { items: Found[]; nea
   const [all, grow] = useState(false), rows = all ? items : items.slice(0, most)
   return <><div class="t-list">{rows.map((f, i) => <div class="t-row" key={f.id} style={{ '--i': Math.min(i, 8) } as any} onPointerEnter={() => point?.(f.id)} onPointerLeave={() => point?.(null)}>
     <button type="button" class="t-open" onClick={() => open(f)} title={`${f.folder}\\${f.name}`}><Face f={f} /><span class="t-words"><b>{f.name}</b>{f.match !== 'name' && f.text ? <span>{f.text}</span> : <span>{f.folder.split('\\').slice(-3).join(' / ')}</span>}</span></button>
-    <span class="t-side"><span class="mono">{when(f.at)}</span><span class="mono">{size(f.size)}</span></span>
+    <span class="t-side"><span class="mono">{when(f.at)}</span><span class="mono">{f.kind === FOLDER ? 'Folder' : size(f.size)}</span></span>
     <span class="t-tools">{near && <IconButton icon="search" label="Similar files" onClick={() => near(f)} />}<IconButton icon="folder" label="Show in its folder" onClick={() => open(f, true)} /></span></div>)}</div>
     {items.length > most && !all && <button type="button" class="link t-more" onClick={() => grow(true)}>Show all {items.length}</button>}</>
 }
@@ -69,7 +70,7 @@ export function Allow({ usual, done }: { usual: { path: string; name: string }[]
   const more = () => call('app.folder_pick').then(p => p && set([...list.filter(l => l.path !== p), { path: p, name: p.split('\\').pop() || p, on: true }])).catch(complain)
   return <div class="t-allow"><p>Names, dates and what is written in documents go into an index that stays on this PC. Files that hold passwords or keys are never read, and you can take a folder back at any time.</p>
     <div class="picks">{list.map(l => <button type="button" role="checkbox" key={l.path} aria-checked={l.on} title={l.path} onClick={() => set(list.map(x => x === l ? { ...x, on: !x.on } : x))}>{l.name}</button>)}<button type="button" onClick={more}>Another folder</button></div>
-    <Button kind="main" icon="check" busy={busy} disabled={!list.some(l => l.on)} onClick={() => { wait(true); call('app.folders', { paths: list.filter(l => l.on).map(l => l.path) }).then(r => done(r.folders)).catch(complain).finally(() => wait(false)) }}>Allow</Button></div>
+    <div class="row" style="gap:8px"><Button kind="main" icon="check" busy={busy} onClick={() => { wait(true); call('app.everything').then(r => done(r.folders)).catch(complain).finally(() => wait(false)) }}>Allow the whole PC</Button><Button busy={busy} disabled={!list.some(l => l.on)} onClick={() => { wait(true); call('app.folders', { paths: list.filter(l => l.on).map(l => l.path) }).then(r => done(r.folders)).catch(complain).finally(() => wait(false)) }}>Only the chosen folders</Button></div></div>
 }
 
 export function Files({ c }: { c: any }) {
@@ -92,5 +93,5 @@ export function Files({ c }: { c: any }) {
     {(past.length > 0 || kinds.length > 1 || at) && <div class="row t-bar">{past.length > 0 && <IconButton icon="left" label="Back" onClick={() => { show(past[past.length - 1]); keep(past.slice(0, -1)) }} />}{card.like && <span class="cut t-like">Like <b>{card.title}</b></span>}
       {kinds.length > 1 && [['', items.length] as [string, number], ...kinds].map(([k, n]) => <button type="button" key={k} class="t-kind" aria-pressed={kind === k} onClick={() => only(k)}>{k ? MANY[k] ?? k : 'All'}<small>{n}</small></button>)}
       {at && <button type="button" class="t-kind" aria-pressed="true" onClick={() => go('')}>{at.split('\\').pop()}<Icon name="x" /></button>}</div>}
-    {here.length ? <FileList key={card.title + kind + at} items={here} near={near} point={point} /> : <p class="dim t-none">{items.length ? 'Nothing of it lies here.' : 'Nothing like that in the folders I may look into.'}</p>}</section>
+    {here.length ? <FileList key={card.title + kind + at} items={here} near={near} point={point} /> : <p class="dim t-none">{items.length ? 'Nothing of it lies here.' : card.named ? 'Perhaps it lies in a folder I may not look into yet. You choose them under Settings, Permissions.' : 'Nothing like that in the folders I may look into.'}</p>}</section>
 }

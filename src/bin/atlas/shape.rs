@@ -2,6 +2,7 @@
 //! bytes), how bright it is, and which way its surface looks. First a folder, then it opens into the tree with what was found alight.
 use anyhow::Result;
 use rusqlite::Connection;
+use crate::store::below;
 use serde_json::{Value as V, json};
 use std::{collections::{BTreeMap, HashMap}, f32::consts::{PI, TAU}};
 
@@ -127,20 +128,22 @@ fn tree(db: &Connection, hits: &HashMap<i64, String>, inside: &str) -> Result<Ve
     if !inside.is_empty() {
         roots = vec![inside.to_owned()]
     }
-    let nested = |r: &String| roots.iter().any(|o| o != r && r.starts_with(&format!("{o}\\")));
+    let nested = |r: &String| roots.iter().any(|o| o != r && o.len() > 3 && r.starts_with(&below(o)));
     let tops: Vec<String> = roots.iter().filter(|r| !nested(r)).cloned().collect();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut q = db.prepare("SELECT folder,count(*) FROM items WHERE source='file' GROUP BY folder")?;
+    let mut q = db.prepare("SELECT folder,count(*) FROM items WHERE source='file' AND kind<>'folder' GROUP BY folder")?;
     for r in q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
         let (f, n): (String, usize) = r?;
         counts.insert(f, n);
     }
     let mut out = vec![];
-    for top in tops {
+    for top in tops.clone() {
+        // On a whole disk the folders people use stand for themselves, and not once more inside it.
+        let other = |f: &str| tops.iter().any(|o| o.len() > top.len() && (f == o || f.starts_with(&below(o))));
         let mut children: HashMap<String, (usize, Vec<i64>)> = HashMap::new();
         let (mut whole, mut own) = (0, vec![]);
-        let below = format!("{top}\\");
-        for (f, n) in counts.range(top.clone()..).take_while(|(f, _)| f.starts_with(&top)) {
+        let below = below(&top);
+        for (f, n) in counts.range(top.clone()..).take_while(|(f, _)| f.starts_with(&top)).filter(|(f, _)| !other(f)) {
             if *f == top {
                 whole += n;
             } else if let Some(rest) = f.strip_prefix(&below) {
@@ -148,7 +151,7 @@ fn tree(db: &Connection, hits: &HashMap<i64, String>, inside: &str) -> Result<Ve
                 children.entry(rest.split('\\').next().unwrap_or_default().to_owned()).or_default().0 += n;
             }
         }
-        for (id, folder) in hits {
+        for (id, folder) in hits.iter().filter(|h| !other(h.1)) {
             if *folder == top {
                 own.push(*id)
             } else if let Some(rest) = folder.strip_prefix(&below) {

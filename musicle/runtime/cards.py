@@ -25,8 +25,8 @@ WHEN = """Jarvis can show things right in the conversation. message is what the 
   model_3d: 3D or model is said about the thing they want to see, or they want to turn it or see it from all sides: an animal, somebody from a game, a building, a planet, a molecule.
   photo: they want to see something, or ask for a picture, photo or image of it, or how it looks, without a word about 3D: real pictures of things in the world, from the internet, never the ones they have themselves. “Show me a cat” is this, and “show
   me a table” too. Right after a 3D model “show me a …” is meant in 3D again.
-  files: they look for files, documents, folders, photos or videos of their own, which lie on this PC: by name, by what they are about, from when they are, or ones similar to another. “Find my essay about the war”, “where
-  is the invoice from March”, “similar files”. Not when a file shall be opened, changed or sent, or only its path is wanted.
+  files: they look for files, documents, folders, photos or videos of their own, which lie on this PC: by name or a part of it, where one is, by what they are about, from when they are, or ones similar to another. “Find my essay about the war”, “where
+  is the invoice from March”, “similar files”. Not when a file shall be opened, changed or sent, or written into.
   drawing: they say draw, paint or sketch, or a scheme with pictures and arrows explains it best, such as how rain is made.
   collection_3d: they ask which 3D models or things there are, or what other ones.
   tool: something to use or play with here: a calculator, converter, quiz, flash cards, a timer to look at, a list to tick off, dice, a counter, or several of these in one. A reminder or an
@@ -102,6 +102,17 @@ def lead(kind, card, russian=False):
         if card.get("allow"):
             return "Сначала скажите, в какие папки мне можно смотреть, сэр." if russian else "First tell me which folders I may look into, sir."
         n = len(card["items"])
+        if card.get("named"):       # a name was given, and it is there or it is not
+            name = card["named"]
+            if not n:
+                return f"С «{name}» в названии я ничего не нашёл, сэр." if russian else f"Nothing with “{name}” in its name, sir."
+            if card["close"]:
+                return f"Точно так ничего не называется, сэр. Вот самое похожее на «{name}»." if russian else f"Nothing is called exactly that, sir. These come closest to “{name}”."
+            first = card["items"][0]
+            if n == 1 or first["name"].lower() == name.lower():
+                where = first["folder"].replace("\\", " / ") if len(first["folder"]) < 60 else "… / " + " / ".join(first["folder"].split("\\")[-3:])
+                return f"{first['name']}, сэр. Лежит здесь: {where}." if russian else f"{first['name']} is in {where}, sir."
+            return f"С «{name}» в названии нашлось {n}, сэр." if russian else f"{n} with “{name}” in the name, sir."
         if russian:
             return f"Нашёл, сэр: {n}." if n else "Такого файла я не нашёл, сэр."
         return f"{card['items'][0]['name']}, sir." if n == 1 else f"{n} files, sir. The likeliest first." if n else "I found no such file, sir."

@@ -21,7 +21,7 @@ DB = HOME / "jobs.sqlite"
 # The place of a step, how many may be there at once, and the tools it has.
 PLACES = dict(
     screen=(1, None),
-    files=(1, {"list_folder", "create_folder", "find_files", "write_file", "add_to_file", "read_file", "move", "copy", "delete", "ask", "finish"}),
+    files=(1, {"list_folder", "create_folder", "find_files", "write_file", "add_to_file", "read_file", "move", "copy", "delete", "tidy", "check", "look_after", "ask", "finish"}),
     online=(2, {"search", "read_page", "weather", "ask", "finish"}),
     words=(1, set()))
 TRIES = 3
@@ -31,7 +31,7 @@ TEXT = lambda most, least=0: dict(type="string", maxLength=most, minLength=least
 ONE = lambda *names: dict(type="string", enum=list(names))
 
 PLAN = """Jarvis carries something out on a person's PC. Cut request into the steps it takes, in order. As few as possible, often one or two, at most eight.
-where: screen: in programs, windows, the browser, or opening something. files: finding, reading, writing, moving, deleting files and folders. online: looking something up on the web to know it. words: writing,
+where: screen: in programs, windows, the browser, or opening something. files: finding, reading, writing, moving, deleting files and folders, tidying a folder, backups, and looking at how the PC is doing. online: looking something up on the web to know it. words: writing,
 summing up, comparing or choosing from what earlier steps found.
 do: the step as a complete order of several words that is understood without the others, with the exact names and paths from request. “the result of step 1” stands for what an earlier step found.
 after: the numbers of the steps whose result this one needs. Empty when it can begin at once. Looking up two things are two steps
@@ -41,8 +41,6 @@ What failed, when given, is not planned the same way again. Nothing that was not
 CHECK = """Jarvis says he did a step. Is it done? step is what was to do, proof how to tell, did what his tools really reported, said what he says about it, now what was found when looking once more.
 it_is: done: did or now shows it. not done: did shows that it failed, or nothing in did has to do with the step. Words alone in said prove nothing, except for a step that only asks for words or knowledge.
 missing: what is still missing, in at most fourteen words, empty when done."""
-WANTED = """What does step want to happen with files or folders? Only what it asks for itself: moved, copied, written, a folder made, deleted. looked at: it only wants to find, read or list something."""
-DEEDS = {"moved": "Moved", "copied": "Copied", "written": ("Wrote", "Added"), "a folder made": "Created", "deleted": "Deleted", "looked at": ""}
 WRITE = """Do what step asks for with words alone: write, sum up, compare or choose, from the results of earlier steps and from nothing else. Answer with the text itself, in language, as long as it needs to be and no longer."""
 LOOK = """Write one or two short web searches that find what step asks for, in the words a page about it would use."""
 FOUND = """step asks to find something out. sources are passages from web pages, each with its number. answer: what the sources say about it, with every name, number and date that matters, in plain sentences, only from the
@@ -62,11 +60,6 @@ class Worker(agent.Agent):
     def __init__(self, tools):
         super().__init__()
         self.tools = tools
-
-    def think(self, job, schema=agent.STEP):
-        if self.tools is not None and "anyOf" in schema:
-            schema = dict(anyOf=[t for t in schema["anyOf"] if t["properties"]["tool"]["const"] in self.tools])
-        return super().think(job, schema)
 
 
 class Jobs:
@@ -323,7 +316,7 @@ class Jobs:
                 worker = Worker(PLACES[step["where"]][1])
                 task = step["do"] + (f"\nResults of earlier steps: {json.dumps(results, ensure_ascii=False)}" if results else "") + (f"\nNote: {step['note']}" if step["note"] else "") + (
                     f"\nDone already in this step: {'; '.join(step['did'][-8:])}" if step["did"] else "") + (f"\nThey were asked and said: {said}" if said else "")
-                outcome = worker.run(task, step["do"], self.context(), active, progress, [job["request"]], on_screen=step["where"] == "screen")       # only its own step, or it does the work of the others too
+                outcome = worker.run(task, step["do"], self.context(), active, progress, [job["request"]], on_screen=step["where"] == "screen", tools=agent.tools_for(step["do"]) if step["where"] == "screen" else None)       # only its own step, or it does the work of the others too
         step["doing"] = ""
         step["did"] = [*step["did"], *(line for lines in worker.recent for line in lines)][-20:]
         if outcome is None or not active():      # paused or cancelled in the middle
@@ -372,8 +365,8 @@ class Jobs:
         acts = undo.since(job["id"], since)
         if step["where"] == "files" and acts:
             # The model only says what was asked for. Whether that is what happened, the journal knows.
-            wanted = ask(WANTED, dict(step=step["do"]), 40, wants=dict(type="array", minItems=1, maxItems=4, items=ONE(*DEEDS)))["wants"]
-            lacks = [w for w in dict.fromkeys(wanted) if DEEDS[w] and not any(a.startswith(DEEDS[w]) for a in acts)]
+            wanted = agent.wanted(step["do"])
+            lacks = [w for w in dict.fromkeys(wanted) if agent.DEEDS[w] and not any(a.startswith(agent.DEEDS[w]) for a in acts)] if not any(l.startswith(("tidy:", "check:", "look_after:")) for l in step["did"]) else []
             if lacks:
                 return False, f"Nothing was {' or '.join(lacks)}. What happened instead: {'; '.join(acts)}."
         now = []

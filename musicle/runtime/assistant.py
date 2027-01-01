@@ -165,7 +165,8 @@ do: anything else on the PC or the internet. Opening and closing programs and ga
   front_window is what they are looking at, so "hit play" or "open the first one" is about that window
   and not about music when it is a launcher, a site or a game; creating, writing,
   moving, reading or deleting files and folders; doing something on a website; the PC's own
-  sound, screenshots, locking, sleep and shutting down. Several things at once are
+  sound and that of single programs, its speakers, brightness, where windows stand, screenshots, locking, sleep and shutting down; how the PC itself is doing, such
+  as why it is slow, crashes, network, storage, duplicates, devices, updates, backups, and whether a game would run on it. Several things at once are
   one do, music included. task: the whole request, complete by itself, with what "it" and "there"
   mean filled in from the conversation, in their language. on_screen: true only when it is about what front_window
   shows right now; false for programs to open, Chrome, files, the PC and looking things up. You cannot see what is installed, so do not decide
@@ -173,14 +174,14 @@ do: anything else on the PC or the internet. Opening and closing programs and ga
   address. sounds_like_installed are programs whose names sound like their words, sometimes by chance: a name
   that makes no sense is probably one of them misheard. reply stays empty, they hear from you when it
   is done.
-talk: only words. Nothing happens with it, so if your reply would say that something is paused, played, opened, noted or changed, it is that
+talk: only words. Which folders and things they allow you is set under Settings, Permissions, and you say that when they ask how to allow something. Nothing happens with it, so if your reply would say that something is paused, played, opened, noted or changed, it is that
   action and not talk. For chat, feelings, sums and questions you can answer from lasting knowledge or this conversation.
   Answer the question itself, correctly and directly, using the context. If they share a mood, respond to it and
   offer music without starting it. A request not to play something is talk.
 usual: they ask for their usual or routine music.
 pause, resume, restart: control playback. music says whether it is playing now. Stop, turn off, quiet, enough: pause. resume only when music
   is paused and they want it to go on. When an order is clear enough to act on, do it, never ask whether you should. skip: move to the next track.
-volume: the music's volume. level is the new volume from 0 to 100, judged from the current volume in the context.
+volume: the music's volume, never that of another program. level is the new volume from 0 to 100, judged from the current volume in the context.
 like, dislike: their opinion of the current song. current: they ask what is playing.
 remember: tie the current song to an activity. preference: they tell which music they like for an activity, only ever music.
 recall: they ask for historical activity, which programs they used or what they listened to, today or earlier. Only you keep that log,
@@ -427,7 +428,7 @@ class Brain:
             reply = learned.tell(fits, conversation.script(message) == "Russian")
             return dict(action="talk", reply=reply, family=context["family"], context=context["activity"], follow=True)
 
-        if purpose in ("how", "screen", "watch", "automation", "background", "manage") and self.beside and (kind := self.beside(purpose, message)):       # he sits beside them and shows, explains or watches
+        if purpose in ("pc", "set", "how", "screen", "watch", "automation", "background", "manage") and self.beside and (kind := self.beside(purpose, message)):       # he sits beside them and shows, explains or watches
             return dict(action=kind, reply="", family=context["family"], context=context["activity"], follow=False, **self.surroundings(dict(wants=message), history, dict(state or {}, activity=context["activity"]), context))
 
         for attempt in range(2):

@@ -10,6 +10,7 @@ import time
 from PySide6.QtWidgets import QFileDialog
 import conversation
 import f5_voice
+import access
 import atlas
 import finds
 import learned
@@ -27,7 +28,7 @@ from you import Meeting
 import you
 from rpc import Problem, method
 
-FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False, arrivals=True, flows=True,
+FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False, arrivals=True, flows=True, care=True,
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
 LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
@@ -353,12 +354,22 @@ class Desk(Files, Meeting):
     def folders(self, paths=None):
         if paths is not None:
             self.a.atlas.allow(paths)
-        return dict(folders=self.a.atlas.folders(), index=self.a.atlas.ask("state"))
+        return dict(folders=self.a.atlas.folders(), index=self.a.atlas.ask("state"), whole=access.whole())
 
-    @method(window=True)
-    def folder_pick(self):
-        """One more folder he may look into, chosen by the owner."""
-        return QFileDialog.getExistingDirectory(self.w, "A folder Jarvis may look into", "").replace("/", "\\")
+    @method
+    def access(self, answers):
+        """The one question on its own, for those who knew him before he asked it, and from Settings."""
+        kept = {k: answers.get(k) for k in ("access", "places", "changes") if answers.get(k)}
+        data = you.load()
+        you.store(dict(data, answers={**{k: v for k, v in data.get("answers", {}).items() if k not in ("access", "places", "changes")}, **kept}, asked_access=True, opened=True))
+        access.chosen(kept)
+        return self.folders()
+
+    @method
+    def everything(self):
+        """All disks of this PC, without what belongs to Windows."""
+        self.a.atlas.allow(access.everything())
+        return self.folders()
 
     @method
     def look(self, about=(), kinds=(), time="any", folder="", like=""):
@@ -468,6 +479,7 @@ class Desk(Files, Meeting):
 
     def met(self):
         you.apply(self.a.brain.call, self.a.agenda)
+        you.open_up()
         self.refreshed()
 
     @method

@@ -2,10 +2,19 @@ import { useEffect, useState } from 'preact/hooks'
 import { call } from '../bridge'
 import { gib, size } from '../format'
 import { live, system } from '../store'
-import { Button, complain, Group, Line, Spark } from '../ui'
+import { Button, complain, Group, Line, Segments, Spark } from '../ui'
+import { Backups, Devices, Health, Sound, Storage } from './computer'
 
 const DOT: Record<string, string> = { ready: 'var(--ion)', loading: 'var(--amber)', resting: 'var(--ash)', off: '#ffffff30' }, WORD: Record<string, string> = { ready: 'Running', loading: 'Loading', resting: 'Resting, starts when needed', off: 'Off' }
+type Tab = 'now' | 'health' | 'storage' | 'sound' | 'devices' | 'backups'
+const ABOUT: Record<Tab, string> = { now: 'Measured once a second while this page is open.', health: 'What slows this PC down, what crashed, and the way to the internet.', storage: 'What takes up the room, and what may go.', sound: 'How loud, how bright, and where the windows stand.', devices: 'What is plugged in and what is inside.', backups: 'Your folders, kept safe on another disk.' }
 export function System() {
+  const [tab, open] = useState<Tab>('now')
+  return <div class="page"><div class="scroll"><div class="sheet"><div class="head enter"><div class="grow"><h1>System</h1><p>{ABOUT[tab]}</p></div></div>
+    <div class="row enter" style="--i:1;margin-bottom:22px"><Segments label="Part" options={[['now', 'Now'], ['health', 'Health'], ['storage', 'Storage'], ['sound', 'Sound and screen'], ['devices', 'Devices'], ['backups', 'Backups']]} value={tab} change={open} /></div>
+    {tab === 'now' ? <Now /> : tab === 'health' ? <Health open={t => open(t as Tab)} /> : tab === 'storage' ? <Storage /> : tab === 'sound' ? <Sound /> : tab === 'devices' ? <Devices /> : <Backups />}</div></div></div>
+}
+function Now() {
   const s = system.value, [services, fill] = useState<any[]>([]), [store, weigh] = useState<any>(null), card = s?.card
   useEffect(() => {
     const ask = () => call('monitor.services').then(fill).catch(() => {})
@@ -14,8 +23,7 @@ export function System() {
   }, [])
   const past = s?.past ?? [], pick = (k: string) => past.map((p: any) => p[k]), all = store?.rows.reduce((a: number, r: any) => a + r.size, 0) || 1
   const Meter = ({ name, value, unit = '%', note, k, max }: any) => <div class="meter"><span class="soft">{name}</span><span class="big">{value ?? '–'}<small>{value == null ? '' : unit}</small></span><span class="mono dim">{note}</span><Spark values={pick(k)} max={max} color={k === 'gpu' || k === 'vram' ? 'var(--ion)' : 'var(--bone)'} /></div>
-  return <div class="page"><div class="scroll"><div class="sheet">
-    <div class="head enter"><div class="grow"><h1>System</h1><p>Measured once a second while this page is open.</p></div></div>
+  return <>
     {s ? <div class="meters enter" style="--i:1">
       <Meter name="Graphics" k="gpu" value={s.now.gpu} note={card ? [card.heat != null && card.heat + ' °C', card.watts != null && card.watts + ' W'].filter(Boolean).join('  ·  ') || 'Not reported' : 'No card'} />
       <Meter name="Video memory" k="vram" value={card?.used != null ? gib(card.used) : null} unit=" GB" note={card ? 'of ' + gib(card.vram) + ' GB' : ''} />
@@ -28,5 +36,5 @@ export function System() {
       <div class="list" style="margin-top:14px">{store.rows.map((r: any, i: number) => <div class="item" style="min-height:42px" key={r.name}><i style={{ width: '8px', height: '8px', borderRadius: '2px', background: ['#eceef0', '#58c0ff', '#8d959e', '#5b626b', '#3e444b', '#2d3238'][i] }} /><span class="grow soft">{r.name}</span><span class="mono">{size(r.size)}</span></div>)}</div></>}
     <div class="row" style="margin-top:28px"><Button kind="plain" onClick={() => call('app.launcher').catch(complain)}>Diagnostics and repair</Button></div>
     {live.value.timing && <p class="mono dim" style="margin-top:12px">{live.value.timing}</p>}
-  </div></div></div>
+  </>
 }

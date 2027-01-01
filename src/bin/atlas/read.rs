@@ -26,7 +26,7 @@ pub fn secret(name: &str, ext: &str) -> bool {
             .any(|w| name.contains(w))
 }
 pub fn readable(ext: &str) -> bool {
-    matches!(ext, "pdf" | "docx" | "pptx" | "xlsx" | "odt" | "odp" | "ods" | "epub" | "rtf" | "txt" | "md" | "tex" | "csv") || kind(ext) == "code" && ext != "svg"
+    matches!(ext, "pdf" | "docx" | "pptx" | "xlsx" | "odt" | "odp" | "ods" | "epub" | "rtf" | "txt" | "md" | "tex" | "csv" | "zip") || kind(ext) == "code" && ext != "svg"
 }
 pub fn text(path: &Path, ext: &str, size: u64) -> String {
     let raw = match ext {
@@ -34,6 +34,7 @@ pub fn text(path: &Path, ext: &str, size: u64) -> String {
         "pptx" => packed(path, |n| n.starts_with("ppt/slides/slide") && n.ends_with(".xml")),
         "xlsx" => packed(path, |n| n == "xl/sharedStrings.xml"),
         "odt" | "odp" | "ods" => packed(path, |n| n == "content.xml"),
+        "zip" => within(path),
         "epub" => packed(path, |n| n.ends_with(".xhtml") || n.ends_with(".html")),
         "pdf" if size < 40_000_000 => pdf(path),
         "pdf" => String::new(),
@@ -56,6 +57,11 @@ fn plain(path: &Path, ext: &str) -> String {
         "rtf" => text.split('\\').map(|p| p.split_once(' ').map_or("", |x| x.1)).collect::<Vec<_>>().join(" "),
         _ => text,
     }
+}
+/// What lies in an archive, by name. Nothing is unpacked.
+fn within(path: &Path) -> String {
+    let Some(zip) = File::open(path).ok().and_then(|f| zip::ZipArchive::new(std::io::BufReader::new(f)).ok()) else { return String::new() };
+    zip.file_names().filter(|n| !n.ends_with('/')).take(400).map(|n| n.rsplit('/').next().unwrap_or(n)).collect::<Vec<_>>().join(" ")
 }
 /// Office files are zip archives of XML. A file that claims to be small and unpacks without end is cut off.
 fn packed(path: &Path, wanted: impl Fn(&str) -> bool) -> String {

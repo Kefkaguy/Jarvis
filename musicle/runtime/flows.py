@@ -22,15 +22,15 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 # What can start one. field: what it needs beside its kind.
 WHEN = dict(time=("At a time", "at"), every=("Every so often", "minutes"), opened=("A program opens", "program"), closed=("A program closes", "program"), downloaded=("A download is finished", ""),
             installed=("A program was installed", ""), file=("A new file in a folder", "folder"), start=("Jarvis starts", ""), back=("You come back to the PC", "minutes"), away=("You have left the PC", "minutes"),
-            project=("You begin to work on a project", "project"), battery=("The battery runs low", "percent"), task=("Another task is done", "like"))
+            crashed=("A program crashes", "anyprogram"), project=("You begin to work on a project", "project"), battery=("The battery runs low", "percent"), task=("Another task is done", "like"))
 TEXT = lambda most, least=0: dict(type="string", maxLength=most, minLength=least)
 ONE = lambda *names: dict(type="string", enum=list(names))
 START = """A person wants Jarvis to do something by himself. upon: only the words of request that say when or upon what, as they said it. kind: what upon is.
 the clock: it names a time of the day or a weekday. “every Friday at six”, “each morning”, “on weekdays at 7”. a span that repeats: every so many minutes or hours, also when that is only for a part of the day. “every 3 hours
-between 10 and 20”. a program opens, a program closes. a download is finished. a program was installed. a new file in a folder. the PC is switched on. they come back: after a break from the PC. they have left: nobody is at the
+between 10 and 20”. a program opens, a program closes, a program crashes: it breaks off by itself. a download is finished. a program was installed. a new file in a folder. the PC is switched on. they come back: after a break from the PC. they have left: nobody is at the
 PC. they begin to work on a project: their own work of that name comes in front. the battery runs low. another task is done: one of Jarvis's own tasks."""
 KINDS = {"the clock": "time", "a span that repeats": "every", "a program opens": "opened", "a program closes": "closed", "a download is finished": "downloaded", "a program was installed": "installed", "a new file in a folder": "file",
-         "the PC is switched on": "start", "they come back": "back", "they have left": "away", "they begin to work on a project": "project", "the battery runs low": "battery", "another task is done": "task"}
+         "the PC is switched on": "start", "they come back": "back", "they have left": "away", "they begin to work on a project": "project", "the battery runs low": "battery", "another task is done": "task", "a program crashes": "crashed"}
 # What is asked for each field, and only when the kind has it.
 FIELD = dict(at="the clock time as HH:MM. In the evening means 19:00 and in the morning 08:00 when they give no time", minutes="how many minutes, one hour is 60", percent="below how many percent",
              program="the name of the program that opens or closes, as they said it", folder="the folder, as they said it", project="the name of the project, as they said it",
@@ -104,7 +104,7 @@ def told(f):
     text = dict(time=f"at {f['at']}" + (on or " every day"), every=f"every {span(f['minutes'])}", opened=f"when {f['program']} opens", closed=f"when {f['program']} closes", downloaded=f"when a download{like} is finished",
                 installed="when a program was installed", file=f"when a file{like} arrives in {Path(f['folder']).name if f['folder'] else ''}", start="when I start", back=f"when you come back after {f['minutes']} minutes",
                 away=f"when you have been away for {f['minutes']} minutes", project=f"when you begin to work on {f['project']}", battery=f"when the battery is below {f['percent']} percent",
-                task=f"when a task{like} is done")[f["when"]] + (on if f["when"] != "time" else "")
+                task=f"when a task{like} is done", crashed=f"when {f['program'] or 'a program'} crashes")[f["when"]] + (on if f["when"] != "time" else "")
     if f["only_from"] or f["only_until"]:
         text += f", only between {f['only_from'] or '00:00'} and {f['only_until'] or '24:00'}"
     if f["only_with"]:
@@ -117,7 +117,7 @@ def make(request):
     form = lambda **fields: dict(type="object", additionalProperties=False, required=list(fields), properties=fields)
     first = json.loads(conversation.turn(START, dict(request=request[:700]), form(upon=TEXT(160, 2), kind=ONE(*KINDS)), max_tokens=90, temperature=0, slot=3))
     when = KINDS[first["kind"]]
-    needs = [f for f in (WHEN[when][1], "like" if when in ("downloaded", "file", "installed", "task") else "") if f]
+    needs = [f for f in (WHEN[when][1].removeprefix("any"), "like" if when in ("downloaded", "file", "installed", "task") else "") if f]
     number = dict(type="integer", minimum=0, maximum=10080)
     fields = {f: number if f in ("minutes", "percent") else TEXT(120) for f in needs}
     fields.update(on_days=dict(type="array", minItems=1, maxItems=7, items=ONE("every day", "weekdays", "weekend", *DAYS)), only_from=TEXT(5), only_until=TEXT(5), only_with=TEXT(60), do=TEXT(400, 4), name=TEXT(40, 2))
@@ -241,7 +241,7 @@ class Flows:
         for f in load():
             if not f["on"] or f["when"] != kind:
                 continue
-            if kind in ("opened", "closed") and not fits(f["program"], what["program"]) or kind == "project" and not fits(f["project"], what["project"]):
+            if kind in ("opened", "closed", "crashed") and not fits(f["program"], what["program"]) or kind == "project" and not fits(f["project"], what["project"]):
                 continue
             if kind in ("downloaded", "installed", "task") and f["like"] and not fits(f["like"], Path(file).name or what.get("name", "")):
                 continue

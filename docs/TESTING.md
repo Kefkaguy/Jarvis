@@ -186,3 +186,12 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
   sentences apart: 77.
 - Workspace: a program moved back to its place, and opened again after it was closed (0.9 s), with one program.
 - Not tried: real installers, the battery trigger, tasks that need many steps on the screen, several hours of running.
+
+## 4.7.0, the PC itself
+
+- `musicle/tests/test_computer.py`, twelve checks without a model, in an own folder only.
+- With the real model in the real window: a part of a folder name, `12.txt` among sixty lookalikes, a name that does not exist; writing into a note by its name, adding looked-up links to it, the permission card and “Always allow”;
+  seven settings in one or two sentences each, one in Russian; questions about speed, crashes, the internet and a game. 95 sentences told apart: 89.
+- On this PC: sound devices and programs read, brightness read and set to the value it had, a window moved and put back, network, devices, 38 updates found, disk C: weighed in 55 seconds (two million files).
+- Tests replace every key press, click and window change. An earlier run without that pressed real keys.
+- Not tried: updating a program, emptying the bin, removing temporary files, letting go of a drive, switching to another sound device, a laptop screen, a second screen, indexing a whole disk.

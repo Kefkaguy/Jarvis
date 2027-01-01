@@ -59,6 +59,14 @@ def opened(pid):
         return []
 
 
+def standing(handle):
+    """Where one window stands and how."""
+    p = Placement(ct.sizeof(Placement))
+    if not screen.user.GetWindowPlacement(wt.HWND(handle), ct.byref(p)):
+        return None
+    return dict(box=[p.normal.left, p.normal.top, p.normal.right, p.normal.bottom], show=p.show)
+
+
 def now():
     """The windows as they stand."""
     out, places = [], folders()

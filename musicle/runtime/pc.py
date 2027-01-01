@@ -179,12 +179,14 @@ def place(text, browse=False):
         raise ValueError("Use a local path on this PC.")
     path = Path(os.path.realpath(path))
     # Navigator access to a discovered folder never authorizes reading files or changing that directory.
+    # Whether he may look there at all is asked before, in access.py.
     if (browse and not path.drive.startswith("\\\\")
             and ct.windll.kernel32.GetDriveTypeW(path.anchor) in (2, 3) and path.is_dir()):
         return path
     home, system = Path(os.path.realpath(Path.home())), Path(os.environ["SystemDrive"] + "/")
+    import access
     own = path.is_relative_to(home) or (path.drive and path.drive.lower() != system.drive.lower()
-                                        and not str(path).startswith("\\\\"))
+                                        and not str(path).startswith("\\\\")) or access.inside(path) and not access.system(path)
     inner = path.relative_to(home).parts if path.is_relative_to(home) else path.parts[1:]
     if not own or any(p.startswith(".") or p.lower() in ("appdata", "$recycle.bin", "system volume information")
                       for p in inner):
@@ -254,6 +256,15 @@ def write_file(path, text):
     file.write_text(text, encoding="utf8")
     undo.note("made", f"Wrote {shown(file)}", path=str(file), state=undo.state(file))
     return f"Wrote {shown(file)}." + (" The old version is in the Recycle Bin." if before else "")
+
+
+def held(path):
+    """What a text file holds now, as far as it matters for not losing it."""
+    try:
+        file = place(path)
+        return file.read_bytes()[:6000].decode("utf8", "replace").strip() if file.is_file() else ""
+    except (OSError, ValueError):
+        return ""
 
 
 def add_to_file(path, text):

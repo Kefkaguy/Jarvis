@@ -88,7 +88,7 @@ export function FilesAllowed() {
   return <><div class="card t-card"><Tree hits={[]} place={{ at, go }} tall={340} /></div>
     <p class="dim" style="margin:12px 2px 22px">{plural(x.files, 'file')} known, {x.read.toLocaleString('en-GB')} of them with what is written inside.{x.left > 0 ? ` ${x.left.toLocaleString('en-GB')} still to read, in the background.` : ''}{x.meaning ? '' : ' Search by meaning needs the part “Words and their meaning” under Models.'}</p>
     <div class="list">{m.folders.map(f => <div class="item" key={f.path}><Icon name="folder" /><div class="grow"><div class="text">{f.path.split('\\').pop()}</div><div class="sub">{f.path} · {plural(f.files, 'file')}</div></div><div class="tools" style="opacity:1"><IconButton icon="trash" label="Take this folder back" onClick={() => put(m.folders.filter(o => o !== f).map(o => o.path))} /></div></div>)}</div>
-    <div class="row" style="margin-top:16px"><Button icon="plus" onClick={() => call('app.folder_pick').then(p => p && put([...m.folders.map(f => f.path), p])).catch(complain)}>Another folder</Button></div></>
+    <div class="row" style="margin-top:16px"><Button icon="plus" onClick={() => call('app.folder_pick').then(p => p && put([...m.folders.map(f => f.path), p])).catch(complain)}>Another folder</Button><Button kind="plain" onClick={() => call('app.everything').then(learn).catch(complain)}>The whole PC</Button></div></>
 }
 
 const WHERE: [string, string][] = [['memory', 'Remembered'], ['project', 'Projects'], ['day', 'Days'], ['talk', 'Conversations'], ['file', 'Files']]

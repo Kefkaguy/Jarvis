@@ -156,3 +156,15 @@ Before the large decision two small questions are asked side by side: whether th
 - `arrivals.py` watches names and sizes in Downloads and the Windows list of installed programs. `workspaces.py` keeps programs, folders, files and places of windows, never private programs and only parts of a command line
   that are existing files.
 - `chores.py` connects all that with the voice, the conversation and the page `tasks.tsx`. `learned.purpose` has the kinds automation, background task, about his tasks and about a workspace.
+
+## The PC itself (4.7)
+
+- `access.py` is the one truth about places: the folders the file search reads are the folders he may work in. A step that needs another place raises `Confirm("place")` in `agent.py`, and the answer comes from three buttons (or words). “Always allow”
+  adds the place or sets the permission to on. Windows, Program Files and ProgramData are never part of it, whatever was chosen. The question is part of `meet.tsx` and can be opened alone.
+- Names are searched apart from meaning: `store::named` in `src/bin/atlas` compares every name in memory and never fills up with something similar. Exact, beginning, part, then close names, which are marked as such. Folders are entries of the kind
+  `folder`. On a whole disk the places of Windows are left out and installed programs are known by folder name only.
+- `tools_for` decides with one question whether a request is done on files or in a program. With files there is no keyboard and no mouse among the tools. Settings of the PC (`computer.put`) and questions about it (`computer.answer`) do not
+  go through the worker at all: the model fills in a form, the code does it.
+- `health.py` measures and reads the event log, `storage.py` weighs (`atlas --space`), compares byte by byte (`atlas --twins`) and tidies, `backups.py` writes only inside “Jarvis Backup” of the chosen place, `sounds.py` speaks to Core Audio,
+  `display.py` to the screens over DDC/CI or WMI. `shellrun.py` holds the only way to call Windows programs, and values are never put into the text of a script.
+- `computer.py` is the service `pc` for the page (`computer.tsx`) and looks once a minute for crashes, drives and backups that are due.

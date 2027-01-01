@@ -28,35 +28,51 @@ fn machine(name: &str) -> bool {
     name.starts_with(['.', '$', '~'])
         || matches!(name, "node_modules" | "__pycache__" | "site-packages" | "target" | "venv" | "env" | "appdata" | "obj" | "vendor" | "bower_components" | "system volume information" | "graphify-out" | "intermediate" | "deriveddatacache")
 }
+/// How much of a place is looked at. On a whole disk the parts that belong to Windows are left out, and of the installed programs only the folders are known by name.
+#[derive(PartialEq, Clone, Copy)]
+enum Reach {
+    All,
+    Names,
+    Nothing,
+}
+fn reach(path: &Path) -> Reach {
+    let parts: Vec<String> = path.components().filter_map(|c| if let std::path::Component::Normal(n) = c { Some(n.to_string_lossy().to_lowercase()) } else { None }).collect();
+    match parts.first().map(String::as_str) {
+        Some("windows" | "programdata" | "recovery" | "perflogs" | "msocache" | "boot" | "efi" | "windows.old" | "onedrivetemp") => Reach::Nothing,
+        Some("program files" | "program files (x86)") => if parts.len() <= 3 { Reach::Names } else { Reach::Nothing },
+        _ => Reach::All,
+    }
+}
 #[cfg(windows)]
-fn marks(m: &fs::Metadata) -> u32 {
+pub fn marks(m: &fs::Metadata) -> u32 {
     std::os::windows::fs::MetadataExt::file_attributes(m)
 }
 #[cfg(not(windows))]
-fn marks(_: &fs::Metadata) -> u32 {
+pub fn marks(_: &fs::Metadata) -> u32 {
     0
 }
 const HIDDEN: u32 = 0x2 | 0x4;
 /// Only a sign of it is on this disk. Reading would fetch it.
-const IN_THE_CLOUD: u32 = 0x1000 | 0x40000 | 0x400000;
+pub const IN_THE_CLOUD: u32 = 0x1000 | 0x40000 | 0x400000;
 
 fn when(m: &fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
 }
 /// Notes one file. Its inside is left for later.
 fn note(db: &Connection, path: &Path, m: &fs::Metadata, before: Option<&(i64, i64, i64)>) -> Result<bool> {
-    let (size, at) = (m.len() as i64, when(m));
-    if before.is_some_and(|b| b.1 == size && b.2 == at) {
+    let (size, at) = (if m.is_dir() { 0 } else { m.len() as i64 }, when(m));
+    // The time of a folder changes with everything in it, and that is no news.
+    if before.is_some_and(|b| m.is_dir() || b.1 == size && b.2 == at) {
         return Ok(false);
     }
     let (Some(key), Some(name), Some(folder)) = (path.to_str(), path.file_name().and_then(|n| n.to_str()), path.parent().and_then(|p| p.to_str())) else { return Ok(false) };
     if name.starts_with("~$") || name.eq_ignore_ascii_case("desktop.ini") || name.eq_ignore_ascii_case("thumbs.db") {
         return Ok(false);
     }
-    let (kind, _) = store::kind_of(name);
+    let kind = if m.is_dir() { "folder" } else { store::kind_of(name).0 };
     let id = store::put(db, &Item { source: "file", key, name, folder, kind, size, at, state: 0 }, "")?;
     let now = chrono::Local::now().timestamp();
-    if before.is_some() || now - at < 86400 * 30 {
+    if !m.is_dir() && (before.is_some() || now - at < 86400 * 30) {
         db.prepare_cached("INSERT INTO touched VALUES(?,?)")?.execute(params![at.min(now), id])?;
     }
     Ok(true)
@@ -85,9 +101,16 @@ fn walk(db: &Connection, with: &Shared, roots: &[PathBuf], stop: &AtomicBool) ->
             }
             let path = e.path();
             if m.is_dir() {
-                if !machine(&name) && !path.join("pyvenv.cfg").exists() && !path.join("CACHEDIR.TAG").exists() {
+                if !machine(&name) && reach(&path) != Reach::Nothing && !path.join("pyvenv.cfg").exists() && !path.join("CACHEDIR.TAG").exists() {
+                    if let Some(key) = path.to_str() {
+                        n += note(db, &path, &m, known.get(key))? as usize;
+                        seen.insert(key.to_owned());
+                    }
                     todo.push_back(path)
                 }
+                continue;
+            }
+            if reach(&path) != Reach::All {
                 continue;
             }
             let Some(key) = path.to_str() else { continue };
@@ -126,7 +149,7 @@ fn study(db: &Connection, with: &Shared, state: &Progress, stop: &AtomicBool, or
             .iter()
             .map(|(_, key, name, _, size)| {
                 let (path, ext) = (Path::new(key), store::kind_of(name).1);
-                let here = fs::metadata(path).is_ok_and(|m| marks(&m) & IN_THE_CLOUD == 0);
+                let here = fs::metadata(path).is_ok_and(|m| m.is_file() && marks(&m) & IN_THE_CLOUD == 0);
                 if here && *size > 0 && read::readable(&ext) && !read::secret(&name.to_lowercase(), &ext) { read::text(path, &ext, *size as u64) } else { String::new() }
             })
             .collect();
@@ -151,16 +174,23 @@ fn study(db: &Connection, with: &Shared, state: &Progress, stop: &AtomicBool, or
 }
 fn changed(db: &Connection, with: &Shared, roots: &[PathBuf], paths: HashSet<PathBuf>) -> Result<()> {
     let tx = db.unchecked_transaction()?;
-    for path in paths {
+    let mut paths: VecDeque<PathBuf> = paths.into_iter().collect();
+    let mut n = 0;
+    while let Some(path) = paths.pop_front() {
         let Some(root) = roots.iter().find(|r| path.starts_with(r)) else { continue };
         if path.strip_prefix(root)?.components().any(|c| machine(&c.as_os_str().to_string_lossy().to_lowercase())) {
             continue;
         }
         let key = path.to_string_lossy();
         match fs::metadata(&path) {
-            Ok(m) if m.is_file() && marks(&m) & HIDDEN == 0 => {
+            Ok(m) if marks(&m) & HIDDEN == 0 && reach(&path) != Reach::Nothing && (m.is_dir() || reach(&path) == Reach::All) => {
                 let before = db.query_row("SELECT id,size,at FROM items WHERE source='file' AND key=?", [&key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
-                note(db, &path, &m, before.as_ref())?;
+                // A folder that is new here came with everything in it, and Windows only tells of the folder.
+                if note(db, &path, &m, before.as_ref())? && m.is_dir() && n < 20000 {
+                    let within: Vec<_> = fs::read_dir(&path).into_iter().flatten().flatten().map(|e| e.path()).collect();
+                    n += within.len();
+                    paths.extend(within);
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let inside = format!("{key}\\");
@@ -229,7 +259,8 @@ pub fn start(db: PathBuf, with: Shared, state: Arc<Progress>, tell: mpsc::Sender
                         _watcher = notify::recommended_watcher(move |e: notify::Result<notify::Event>| {
                             if let Ok(e) = e {
                                 if !e.kind.is_access() {
-                                    e.paths.into_iter().for_each(|p| drop(tell.send(Order::Changed(p))))
+                                    // Windows itself writes all the time. That never reaches the queue.
+                                    e.paths.into_iter().filter(|p| reach(p) != Reach::Nothing && !p.components().any(|c| machine(&c.as_os_str().to_string_lossy().to_lowercase()))).for_each(|p| drop(tell.send(Order::Changed(p))))
                                 }
                             }
                         })
@@ -256,7 +287,7 @@ pub fn start(db: PathBuf, with: Shared, state: Arc<Progress>, tell: mpsc::Sender
 pub fn projects(db: &Connection, since: i64) -> Result<Vec<serde_json::Value>> {
     let roots: Vec<String> = db.prepare("SELECT path FROM roots")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
     let mut own: HashMap<String, (usize, usize)> = HashMap::new(); // files of its own, folders of its own
-    let mut q = db.prepare("SELECT folder,count(*) FROM items WHERE source='file' GROUP BY folder")?;
+    let mut q = db.prepare("SELECT folder,count(*) FROM items WHERE source='file' AND kind<>'folder' GROUP BY folder")?;
     for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?)))? {
         let (folder, n) = r?;
         own.entry(folder.clone()).or_default().0 = n;
@@ -287,7 +318,7 @@ pub fn projects(db: &Connection, since: i64) -> Result<Vec<serde_json::Value>> {
             if !shelf(&at) {
                 break;
             }
-            at = format!("{at}\\{part}");
+            at = format!("{}{part}", store::below(&at));
         }
         (at != *root).then_some(at)
     };
@@ -320,7 +351,7 @@ pub fn projects(db: &Connection, since: i64) -> Result<Vec<serde_json::Value>> {
             .prepare_cached("SELECT substr(body,1,500) FROM items WHERE source='file' AND folder=? AND body<>'' ORDER BY (lower(name) LIKE 'readme%') DESC,at DESC LIMIT 1")?
             .query_row([&folder], |r| r.get(0))
             .unwrap_or_default();
-        let files: usize = db.prepare_cached("SELECT count(*) FROM items WHERE source='file' AND (folder=?1 OR substr(folder,1,length(?1)+1)=?1||'\\')")?.query_row([&folder], |r| r.get(0))?;
+        let files: usize = db.prepare_cached("SELECT count(*) FROM items WHERE source='file' AND (folder=?1 OR substr(folder,1,length(?1)+1)=?1||'\\') AND kind<>'folder'")?.query_row([&folder], |r| r.get(0))?;
         list.push(serde_json::json!({"folder":folder,"files":files,"edits":f.edits,"days":f.days.len(),"last":f.last,"kinds":f.kinds,"recent":f.recent,"about":about}));
     }
     Ok(list)

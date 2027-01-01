@@ -17,13 +17,21 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.6.0"
+VERSION = "4.7.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "*.sqlite.folders")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.7.0", title="He knows your PC", items=[
+        "You choose what he may see: the whole PC or only some folders. For anything else he asks, with Allow once, Always allow and Don't allow",
+        "He finds files, folders and archives by any part of their name, also with a typing mistake or the wrong keyboard language, and says so when there is none",
+        "“Inside, write…” goes into the file you mean, and things he looks up can go in as well",
+        "System has new parts: health, storage, sound and screen, devices and backups",
+        "He finds out what slows the PC down, what crashed, what is wrong with the internet, and whether a game would run",
+        "Set the sound of each program, the speakers, the brightness and where windows stand, by voice or by hand",
+        "Files that exist twice, what may go, loose files put in order, updates of programs, and backups that keep earlier versions"]),
     dict(version="4.6.0", title="He works on his own", items=[
         "Give him something with several parts. He plans the steps, does what can be done at the same time, checks each one and tries another way when it fails",
         "The new Tasks page shows every step. Pause, go on, cancel, or ask how far he is. After a restart he carries on where he stopped",

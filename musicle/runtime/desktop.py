@@ -9,7 +9,9 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QMainWindow, QSizeGrip, QApplication, QWidget, QInputDialog, QFileDialog
 from assets import HOME
 from assistant import Brain
-from agent import Agent
+import access
+import cards
+from agent import Agent, tools_for
 from chats import Chats
 from agenda import Agenda
 from mail import Mail
@@ -18,6 +20,7 @@ import atlas
 import finds
 from beside import Beside
 from chores import Chores
+from computer import Computer, answer as about_the_pc, put as set_the_pc
 import learned
 import mind
 import memory
@@ -95,6 +98,7 @@ class App(QMainWindow):
         self.speaking = False
         self.loaded = False
         self.waiting = False
+        self.about_pc = ("", "")      # a question about the PC itself, for the worker who answers it
         self.searching = False
         self.lookup_timing = ""
         self.running = True
@@ -147,6 +151,7 @@ class App(QMainWindow):
         self.brain.beside = self.chats.beside = self.beside_them
         self.chores = Chores(self)
         self.chats.asked_by_task = self.chores.answers
+        self.chats.holds_task = lambda: bool(self.agent.waiting)
         self.chats.doing = lambda activity: self.brain.call("plan", track=None, learn=self.enabled("learn"), intent=dict(
             action="talk", reply="", topic="", family="keep", days=0, span=1, activity=activity))
         self.agenda = Agenda(lambda: bridge.emit("calendar", {}), lambda: self.brain.call("context", learn=False))
@@ -159,8 +164,10 @@ class App(QMainWindow):
         self.monitor = Monitor(bridge.emit, lambda: self.isVisible() and not self.isMinimized())
         self.surface = Surface(self, self.view)
         self.desk = Desk(self)
+        self.computer = Computer(bridge.emit, lambda title, text: self.signal.emit(lambda: self.notice(title, text)), lambda kind, **what: self.chores.flows.happened(kind, **what), lambda: not self.waiting and presence.available())
+        self.computer.start()
         for prefix, service in (("app", self.desk), ("chats", self.chats), ("models", self.models), ("monitor", self.monitor), ("calendar", self.agenda), ("mail", self.mail),
-                                ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
+                                ("pc", self.computer), ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
             bridge.service(prefix, service)
         self.know_model()
         self.grip = QSizeGrip(self)
@@ -638,7 +645,10 @@ class App(QMainWindow):
 
     def beside_them(self, purpose, message):
         """What becomes of “how do I…”, “what is this” and “tell me when…”. Nothing, when the screen has no part in it."""
-        if purpose == "manage" and not self.chores.meant(message):
+        if purpose in ("pc", "set"):
+            self.about_pc = (purpose, message[:300])
+            return "do"
+        if purpose == "manage" and not self.chores.meant(message) or purpose == "background" and not self.chores.worth_it(message):
             return ""
         if purpose in ("automation", "background", "manage"):
             return dict(automation="automate").get(purpose, purpose)
@@ -665,6 +675,14 @@ class App(QMainWindow):
 
     def take_over(self, goal):
         self.ask_for("do", goal)
+
+    def notice(self, title, text):
+        """Something about the PC worth knowing, without a word said aloud."""
+        if not self.running or not self.enabled("care"):
+            return
+        self.view.bridge.emit("say", dict(title=title, text=text, bad=False))
+        if not self.isVisible() and self.tray:
+            self.tray.showMessage(title, text[:200])
 
     def told_later(self, text, did):
         """Something he says by himself, in the conversation that is open."""
@@ -1081,11 +1099,15 @@ class App(QMainWindow):
             finish(reply)
 
         def look():
-            if not plan["copy"] and plan["kind"] != "folder" and self.atlas.folders():
+            if not plan["copy"] and self.atlas.folders():
+                import finder
+                card = finder.by_name(plan["name"], [plan["kind"]] if plan["kind"] == "folder" else [])
+                if card["items"] and not card["close"]:
+                    return dict(reply=cards.lead("files", card, russian), card=card)
                 made = self.chats.made("files", plan.get("wants") or plan["name"])
-                if made["card"] and made["card"]["items"]:
+                if made["card"] and (made["card"]["items"] or made["card"].get("named")):
                     return made
-            return file_search.search(plan["name"], plan["kind"], current)
+            return file_search.search(plan["name"], plan["kind"], current, bases=access.given() or None)
 
         def came(result):
             if not isinstance(result, dict):
@@ -1173,8 +1195,17 @@ class App(QMainWindow):
                 print("Direct way failed:", type(problem).__name__, str(problem)[:200])
             if done or not current():
                 return done
-            return self.agent.run(plan.get("task") or text, text, known, current, self.progress(turn), plan["earlier"],
-                                  plan.get("on_screen", plan["action"] == "press"))
+            task = plan.get("task") or text
+            (way, said), self.about_pc = self.about_pc, ("", "")
+            way = way if said and said[:60] in (text[:60], task[:60]) else ""
+            if way == "set":
+                if permissions.rule("brightness") != "on":
+                    raise ValueError("Controlling the PC is not allowed in my settings.")
+                return set_the_pc(text, self.progress(turn))
+            if way == "pc":
+                return about_the_pc(text, self.progress(turn), lambda: not current())
+            tools = (tools_for(text) or (tools_for(task) if task != text else None)) if kind == "do" else None
+            return self.agent.run(task, text, known, current, self.progress(turn), plan["earlier"], plan.get("on_screen", plan["action"] == "press") and not tools, tools)
 
         self.job(work, lambda outcome: self.task_done(outcome, turn, text), failed)
 
@@ -1893,6 +1924,7 @@ class App(QMainWindow):
         self.agenda.close()
         self.beside.close()
         self.chores.close()
+        self.computer.close()
         self.atlas.close()
         task(self.mail.close)
         self.models.close()

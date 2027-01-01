@@ -9,7 +9,7 @@ import { Button, Icon, IconButton, Switch } from '../ui'
 interface App { exe: string; name: string; open: boolean }
 interface Setup { name: string; interests: string; apps: Record<string, string>; detected: App[]; learn: boolean; tracking: boolean; wake: boolean; quiet: boolean; met?: boolean }
 export const setup = signal<Setup | null>(null)
-on('setup', s => { if (s.meet) meeting.value = true; else setup.value = s })
+on('setup', s => { if (s.meet) meeting.value = s.meet; else setup.value = s })
 on('inventory', found => { if (setup.value) setup.value = { ...setup.value, detected: found } })
 on('suggested', r => { if (setup.value) setup.value = { ...setup.value, apps: { ...r.apps, ...setup.value.apps } } })
 on('executable', exe => { if (setup.value) setup.value = { ...setup.value, apps: { ...setup.value.apps, [exe]: '' } } })

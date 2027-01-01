@@ -1,6 +1,7 @@
 //! The map of everything Jarvis may know on this PC: files in the allowed folders, memories, conversations, projects and days.
 //! One JSON line in, one out. No network. Only its own database is ever written.
 mod crawl;
+mod disk;
 mod read;
 mod shape;
 mod store;
@@ -55,7 +56,7 @@ impl Atlas {
         Ok(match text(v, "op") {
             "roots" => {
                 if let Some(wanted) = v["set"].as_array() {
-                    let wanted: Vec<String> = wanted.iter().filter_map(|x| x.as_str()).map(|s| s.replace('/', "\\").trim_end_matches('\\').to_owned()).filter(|s| Path::new(s).is_dir() && s.len() > 2).collect();
+                    let wanted: Vec<String> = wanted.iter().filter_map(|x| x.as_str()).map(|s| s.replace('/', "\\").trim_end_matches('\\').to_owned()).map(|s| if s.len() == 2 { s + "\\" } else { s }).filter(|s| Path::new(s).is_dir()).collect();
                     let tx = db.unchecked_transaction()?;
                     db.execute("DELETE FROM roots", [])?;
                     for r in &wanted {
@@ -64,7 +65,7 @@ impl Atlas {
                     tx.commit()?;
                     // What is no longer allowed is forgotten at once and not at the next round.
                     let gone: Vec<i64> = db
-                        .prepare("SELECT id FROM items WHERE source='file' AND NOT EXISTS(SELECT 1 FROM roots r WHERE items.folder=r.path OR substr(items.folder,1,length(r.path)+1)=r.path||'\\')")?
+                        .prepare("SELECT id FROM items WHERE source='file' AND NOT EXISTS(SELECT 1 FROM roots r WHERE items.folder=r.path OR substr(items.folder,1,length(rtrim(r.path,'\\'))+1)=rtrim(r.path,'\\')||'\\')")?
                         .query_map([], |r| r.get(0))?
                         .collect::<rusqlite::Result<_>>()?;
                     for some in gone.chunks(500) {
@@ -75,7 +76,7 @@ impl Atlas {
                     self.tell.send(Order::Look)?;
                 }
                 let rows: Vec<V> = db
-                    .prepare("SELECT path,(SELECT count(*) FROM items i WHERE i.source='file' AND (i.folder=path OR substr(i.folder,1,length(path)+1)=path||'\\')) FROM roots ORDER BY path")?
+                    .prepare("SELECT path,(SELECT count(*) FROM items i WHERE i.source='file' AND i.kind<>'folder' AND (i.folder=path OR substr(i.folder,1,length(rtrim(path,'\\'))+1)=rtrim(path,'\\')||'\\')) FROM roots ORDER BY path")?
                     .query_map([], |r| Ok(json!({"path":r.get::<_, String>(0)?,"files":r.get::<_, i64>(1)?})))?
                     .collect::<rusqlite::Result<_>>()?;
                 json!({"roots":rows})
@@ -86,7 +87,7 @@ impl Atlas {
             }
             "state" => {
                 let n = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
-                json!({"files":n("SELECT count(*) FROM items WHERE source='file'"),"read":n("SELECT count(*) FROM items WHERE source='file' AND body<>''"),"left":self.progress.left.load(Relaxed),
+                json!({"files":n("SELECT count(*) FROM items WHERE source='file' AND kind<>'folder'"),"folders":n("SELECT count(*) FROM items WHERE kind='folder'"),"read":n("SELECT count(*) FROM items WHERE source='file' AND body<>''"),"left":self.progress.left.load(Relaxed),
                     "busy":self.progress.busy.load(Relaxed),"meaning":self.with.words.read().unwrap().is_some(),"error":*self.progress.error.lock().unwrap()})
             }
             "put" => {
@@ -126,6 +127,7 @@ impl Atlas {
                 };
                 let found = store::search(db, &self.with, &Wish {
                     texts: list(v, "texts"),
+                    names: list(v, "names"),
                     sources: list(v, "sources"),
                     kinds: list(v, "kinds"),
                     folder: text(v, "folder").to_owned(),
@@ -204,6 +206,12 @@ fn main() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if args.first().is_some_and(|a| a.as_os_str() == "--pack") && args.len() == 4 {
         return words::pack(&args[1], &args[2], &args[3]);
+    }
+    // Two slow walks over the disk. Each is a process of its own, so that searching never waits for them.
+    match (args.first().and_then(|a| a.to_str()), args.get(1)) {
+        (Some("--space"), Some(root)) => return disk::space(root),
+        (Some("--twins"), Some(db)) => return disk::twins(db),
+        _ => {}
     }
     let [file, table] = args.as_slice() else { bail!("atlas DATABASE WORDS, or atlas --pack MODEL VOCABULARY WORDS") };
     std::panic::set_hook(Box::new(|_| {})); // an odd PDF is no news

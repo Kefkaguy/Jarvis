@@ -358,11 +358,15 @@ class Surface(QObject):
         if key=="ready":
             self.timer.start(50)
             you.apply(a.brain.call, a.agenda)       # answers given in the setup, before he had a memory
+            you.open_up()
             self.update()
             if a.onboarding:
                 self.begin_setup()
             elif not you.load():                    # he was here before these questions were
                 self.setup.emit(json.dumps(dict(meet=True)))
+            elif not you.load().get("asked_access") and not you.load().get("answers", {}).get("access"):        # and these before he asked what he may see
+                you.store(dict(you.load(), asked_access=True))
+                self.setup.emit(json.dumps(dict(meet="access")))
         elif key=="setup":
             return self.begin_setup()
         elif key=="suggest":

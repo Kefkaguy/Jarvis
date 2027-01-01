@@ -2,6 +2,7 @@
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -28,7 +29,7 @@ class Engine(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.file = Path(self.folder.name, "jobs.sqlite")
         self.ran, self.open = [], []
-        for p in (patch.object(jobs, "TRIES", 2), patch.object(jobs.time, "sleep", lambda s: None), patch.object(jobs.Jobs, "finish", self.finish), patch.object(undo, "DB", Path(self.folder.name, "undo.sqlite"))):
+        for p in (patch.object(jobs, "TRIES", 2), patch.object(jobs.presence, "available", lambda: True), patch.object(jobs.time, "sleep", lambda s: None), patch.object(jobs.Jobs, "finish", self.finish), patch.object(undo, "DB", Path(self.folder.name, "undo.sqlite"))):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self.folder.cleanup)
@@ -48,9 +49,10 @@ class Engine(unittest.TestCase):
 
         def carry(e, job, step):
             running.append(step["n"]); most.append(len(running))
-            end = time.monotonic() + .3
-            while time.monotonic() < end:
-                pass
+            if step["n"] < 3:       # as long as it takes, a busy PC is no fault of his
+                end = time.monotonic() + 5
+                while len(running) < 2 and len(self.ran) < 1 and time.monotonic() < end:
+                    threading.Event().wait(.01)
             self.ran.append(step["n"]); running.remove(step["n"])
             step["state"] = "done"
         e = self.engine(carry)
@@ -99,7 +101,7 @@ class Engine(unittest.TestCase):
         e = self.engine(lambda *_: None)
         e.free = lambda: False
         job = e.get(e.add("x", steps=[dict(do="Move a.txt", where="files")]))
-        with patch.object(jobs, "ask", lambda *a, **k: dict(wants=["moved"], it_is="done", missing="")):
+        with patch.object(jobs.agent, "wanted", lambda s: ["moved or renamed"]), patch.object(jobs, "ask", lambda *a, **k: dict(it_is="done", missing="")):
             with undo.batch(job["id"], "t"):
                 undo.note("made", "Wrote old/a.txt")
             self.assertFalse(e.check(job, job["steps"][0], 0)[0])

@@ -32,7 +32,22 @@ pub fn open(path: &Path) -> Result<Connection> {
         CREATE TABLE IF NOT EXISTS touched(at INTEGER, id INTEGER);
         CREATE INDEX IF NOT EXISTS touched_at ON touched(at);",
     )?;
+    // Names in small letters, so that a part of one is found in any alphabet. Indexes from before get it now.
+    let has: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('items') WHERE name='low')", [], |r| r.get(0))?;
+    if !has {
+        let tx = db.unchecked_transaction()?;
+        db.execute_batch("ALTER TABLE items ADD COLUMN low TEXT; UPDATE items SET state=0 WHERE source='file' AND kind='archive';")?;
+        let all: Vec<(i64, String)> = db.prepare("SELECT id,name FROM items")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        for (id, name) in all {
+            db.prepare_cached("UPDATE items SET low=? WHERE id=?")?.execute(params![name.to_lowercase(), id])?;
+        }
+        tx.commit()?;
+    }
     Ok(db)
+}
+/// "C:\\" ends with a stroke, all other folders do not.
+pub fn below(root: &str) -> String {
+    format!("{}\\", root.trim_end_matches('\\'))
 }
 
 /// All places in one block of memory. Fifty thousand of them are compared in a few thousandths of a second.
@@ -137,10 +152,10 @@ pub struct Item<'a> {
 }
 pub fn put(db: &Connection, item: &Item, body: &str) -> Result<i64> {
     db.prepare_cached(
-        "INSERT INTO items(source,key,name,folder,kind,size,at,state,body) VALUES(?,?,?,?,?,?,?,?,?)
-         ON CONFLICT(source,key) DO UPDATE SET name=excluded.name,folder=excluded.folder,kind=excluded.kind,size=excluded.size,at=excluded.at,state=excluded.state,body=excluded.body",
+        "INSERT INTO items(source,key,name,folder,kind,size,at,state,body,low) VALUES(?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(source,key) DO UPDATE SET name=excluded.name,folder=excluded.folder,kind=excluded.kind,size=excluded.size,at=excluded.at,state=excluded.state,body=excluded.body,low=excluded.low",
     )?
-    .execute(params![item.source, item.key, item.name, item.folder, item.kind, item.size, item.at, item.state, body])?;
+    .execute(params![item.source, item.key, item.name, item.folder, item.kind, item.size, item.at, item.state, body, item.name.to_lowercase()])?;
     let id = db.prepare_cached("SELECT id FROM items WHERE source=? AND key=?")?.query_row([item.source, item.key], |r| r.get(0))?;
     let last = item.folder.rsplit(['\\', '/']).next().unwrap_or_default();
     db.prepare_cached("INSERT OR REPLACE INTO find(rowid,name,body) VALUES(?,?,?)")?.execute(params![id, format!("{} {}", item.name, spoken(item.name)), format!("{} {body}", spoken(last))])?;
@@ -155,7 +170,11 @@ pub fn settle(db: &Connection, with: &Shared, id: i64, name: &str, folder: &str,
     }
     let last = folder.rsplit(['\\', '/']).next().unwrap_or_default();
     let title = format!("{} {}", spoken(name), spoken(last));
-    let cut = parts(body);
+    let mut cut = parts(body);
+    // A program says at its beginning what it is. With a whole PC of them, every further part would only cost memory.
+    if kind_of(name).0 == "code" {
+        cut.truncate(1)
+    }
     let texts = std::iter::once(format!("{title} {}", cut.first().unwrap_or(&""))).chain(cut.iter().skip(1).map(|p| p.to_string()));
     for (n, text) in texts.enumerate() {
         if let Some(at) = words.place(&text) {
@@ -179,6 +198,8 @@ pub fn forget(db: &Connection, with: &Shared, ids: &[i64]) -> Result<()> {
 #[derive(Default)]
 pub struct Wish {
     pub texts: Vec<String>,
+    /// What it is called, or a part of that, the likeliest way of writing first. Then only names count.
+    pub names: Vec<String>,
     pub sources: Vec<String>,
     pub kinds: Vec<String>,
     pub folder: String,
@@ -215,7 +236,71 @@ fn holds(text: &[String], word: &str) -> f32 {
     let stem: String = if word.chars().count() > 5 { word.chars().take(word.chars().count() - 1).collect() } else { word.to_owned() };
     text.iter().map(|t| if t == word { 1. } else if t.starts_with(&stem) { 0.85 } else { 0. }).fold(0., f32::max)
 }
+/// How well a name is the one that was remembered. 0: not at all.
+fn called(low: &str, wanted: &str) -> f32 {
+    let stem = low.rsplit_once('.').map_or(low, |n| n.0);
+    let Some(at) = low.find(wanted) else { return 0. };
+    let share = wanted.len() as f32 / low.len().max(1) as f32;
+    if low == wanted {
+        3.
+    } else if stem == wanted {
+        2.7
+    } else if at == 0 {
+        2. + 0.4 * share
+    } else if !low[..at].chars().next_back().is_some_and(char::is_alphanumeric) {
+        1.6 + 0.3 * share
+    } else {
+        1.2 + 0.3 * share
+    }
+}
+/// Pairs of letters two names have in common, for a name that was remembered or typed with a mistake.
+fn alike(a: &str, b: &str) -> f32 {
+    let pairs = |t: &str| t.chars().zip(t.chars().skip(1)).collect::<Vec<_>>();
+    let (x, mut y) = (pairs(a), pairs(b));
+    let whole = (x.len() + y.len()).max(1) as f32;
+    let same = x.iter().filter(|p| y.iter().position(|q| q == *p).map(|i| y.swap_remove(i)).is_some()).count();
+    2. * same as f32 / whole
+}
+fn fits(wish: &Wish, kind: &str, folder: &str, at: i64) -> bool {
+    (wish.kinds.is_empty() || wish.kinds.iter().any(|k| k == kind)) && at >= wish.since && (wish.until == 0 || at <= wish.until) && (wish.folder.is_empty() || folder == wish.folder || folder.starts_with(&below(&wish.folder)))
+}
+/// Everything that is called so. When nothing is, the names that come close, and they say so.
+fn named(db: &Connection, wish: &Wish) -> Result<Vec<V>> {
+    let wanted: Vec<String> = wish.names.iter().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
+    let now = chrono::Local::now().timestamp();
+    let (mut found, mut close): (Vec<(f32, i64)>, Vec<(f32, i64)>) = (vec![], vec![]);
+    let mut q = db.prepare_cached("SELECT id,low,kind,folder,at FROM items WHERE source='file'")?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        let low = r.get_ref(1)?.as_str().unwrap_or("");
+        let best = wanted.iter().enumerate().map(|(i, w)| called(low, w) - 0.25 * i as f32).fold(0., f32::max);
+        let near = if best <= 0. && found.is_empty() && wanted[0].chars().count() > 3 { alike(low.rsplit_once('.').map_or(low, |n| if wanted[0].contains('.') { low } else { n.0 }), &wanted[0]) } else { 0. };
+        if (best <= 0. && near < 0.62) || !fits(wish, r.get_ref(2)?.as_str()?, r.get_ref(3)?.as_str()?, r.get(4)?) {
+            continue;
+        }
+        // Of two that are called the same the one is meant that was used last, and that lies nearer to the top.
+        let (age, deep) = (((now - r.get::<_, i64>(4)?).max(0) as f32) / 86400., r.get_ref(3)?.as_str()?.matches('\\').count() as f32);
+        let extra = 0.12 * (-age / 60.).exp() + 0.12 / (1. + deep);
+        if best > 0. { found.push((best + extra, r.get(0)?)) } else { close.push((near + extra, r.get(0)?)) }
+    }
+    let why = if found.is_empty() { "close" } else { "name" };
+    let mut list = if found.is_empty() { close } else { found };
+    list.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // The exact name leaves the ones that only hold it far behind.
+    let bar = list.first().map_or(0., |f| if why == "close" { f.0 - 0.15 } else if f.0 >= 2.5 { f.0 - 1.1 } else { 0. });
+    let most = if why == "close" { 8 } else { wish.most.clamp(1, 200) };
+    let mut out = vec![];
+    for (score, id) in list.into_iter().filter(|f| f.0 >= bar).take(most) {
+        if let Some(r) = row(db, id)? {
+            out.push(json!({"id":id,"source":r.source,"key":r.key,"name":r.name,"folder":r.folder,"kind":r.kind,"size":r.size,"at":r.at,"score":(score*100.).round()/100.,"match":why,"text":""}))
+        }
+    }
+    Ok(out)
+}
 pub fn search(db: &Connection, with: &Shared, wish: &Wish) -> Result<Vec<V>> {
+    if wish.names.iter().any(|n| !n.trim().is_empty()) {
+        return named(db, wish);
+    }
     let places = with.places.read().unwrap();
     let mut near: HashMap<i64, (f32, u32)> = HashMap::new();
     if wish.like > 0 {
@@ -244,6 +329,13 @@ pub fn search(db: &Connection, with: &Shared, wish: &Wish) -> Result<Vec<V>> {
             worded.insert(id?);
         }
     }
+    // The words as they stand in a name count also when a thousand other files speak of the same.
+    for t in wish.texts.iter().map(|t| t.trim().to_lowercase()).filter(|t| t.chars().count() > 2) {
+        let mut q = db.prepare_cached("SELECT id FROM items WHERE instr(low,?)>0 ORDER BY length(low) LIMIT 200")?;
+        for id in q.query_map([t], |r| r.get::<_, i64>(0))? {
+            worded.insert(id?);
+        }
+    }
     let mut close: Vec<_> = near.iter().map(|(id, n)| (*id, n.0)).collect();
     close.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut ids: Vec<i64> = close.iter().take(if wish.kinds.is_empty() && wish.folder.is_empty() && wish.since == 0 { 400 } else { 4000 }).map(|c| c.0).collect();
@@ -259,10 +351,7 @@ pub fn search(db: &Connection, with: &Shared, wish: &Wish) -> Result<Vec<V>> {
     for id in ids {
         let Some(r) = row(db, id)? else { continue };
         if !wish.sources.is_empty() && !wish.sources.contains(&r.source)
-            || !wish.kinds.is_empty() && !wish.kinds.contains(&r.kind)
-            || r.at < wish.since
-            || wish.until > 0 && r.at > wish.until
-            || !wish.folder.is_empty() && !(r.folder.starts_with(&wish.folder) && matches!(r.folder[wish.folder.len()..].chars().next(), None | Some('\\' | '/')))
+            || !fits(wish, &r.kind, &r.folder, r.at)
         {
             continue;
         }
@@ -314,6 +403,7 @@ pub fn known(db: &Connection) -> Result<HashMap<String, (i64, i64, i64)>> {
     Ok(q.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?.collect::<rusqlite::Result<_>>()?)
 }
 pub fn kind_of(name: &str) -> (&'static str, String) {
+    // only files are asked here, folders carry their kind from the disk
     let ext = name.rsplit_once('.').map_or(String::new(), |e| e.1.to_lowercase());
     (read::kind(&ext), ext)
 }

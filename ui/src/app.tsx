@@ -74,7 +74,7 @@ function App() {
     addEventListener('keydown', keys); return () => removeEventListener('keydown', keys)
   }, [])
   if (setup.value) return <><WindowBar /><Welcome /><Toasts /></>
-  if (meeting.value) return <><WindowBar /><Meet onDone={kept => { meeting.value = false; if (kept) toast('I will remember that', 'You find it under Memory and in the calendar.') }} /><Toasts /></>
+  if (meeting.value) return <><WindowBar /><Meet only={meeting.value === 'access'} onDone={kept => { const only = meeting.value === 'access'; meeting.value = false; if (kept) only ? toast('Very well', 'I am getting to know the folders now. You can change this under Settings, Permissions.') : toast('I will remember that', 'You find it under Memory and in the calendar.') }} /><Toasts /></>
   return <div class={`shell ${wide.value ? '' : 'slim'} ${s.track ? 'playing' : ''} ${quiet.value ? 'calm' : ''}`}><WindowBar />
     <div class="rail"><div class="brand"><span class="grow">Jarvis</span>{wide.value && <IconButton icon="panel" label="Close the side panel (Ctrl B)" onClick={() => set('rail', false)} />}</div>
       {!wide.value && prefs.value.rail === false && <button type="button" class="nav" title="Open the side panel (Ctrl B)" aria-label="Open the side panel" onClick={() => set('rail', true)}><Icon name="panel" /></button>}

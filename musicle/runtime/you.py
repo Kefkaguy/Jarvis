@@ -143,6 +143,14 @@ def real(year, month, day):
         return None
 
 
+def open_up():
+    """The places and the right to change things, as answered. Once, so that a later choice under Settings is never undone."""
+    import access
+    data = load()
+    if data.get("done") and not data.get("opened") and data.get("answers", {}).get("access") and access.chosen(data["answers"]):
+        store(dict(load(), opened=True))
+
+
 class Meeting:
     """What the questions and their particles need, in the setup as well as in the app. self.w is the window."""
 
@@ -159,6 +167,12 @@ class Meeting:
         data = load()
         return dict(answers=data.get("answers", {}), done=bool(data.get("done")), dropped=data.get("dropped", []))
 
+    @method(window=True)
+    def folder_pick(self):
+        """One more folder he may look into, chosen by the owner."""
+        from PySide6.QtWidgets import QFileDialog
+        return QFileDialog.getExistingDirectory(self.w, "A folder Jarvis may look into", "").replace("/", "\\")
+
     @method
     def you_read(self, answers):
         """How he understood it, before it is kept."""
@@ -170,7 +184,7 @@ class Meeting:
         data = load()
         if len(json.dumps(answers)) > 20_000:
             return False
-        store(dict(data, answers=answers, done=bool(done) or bool(data.get("done")), dropped=list(dropped), applied=bool(data.get("applied")) and not done))
+        store(dict(data, answers=answers, done=bool(done) or bool(data.get("done")), dropped=list(dropped), applied=bool(data.get("applied")) and not done, opened=bool(data.get("opened")) and not done))
         if done:
             self.met()
         return True

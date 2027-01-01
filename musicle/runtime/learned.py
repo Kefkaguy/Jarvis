@@ -217,9 +217,13 @@ PURPOSE = """message is what a person says to their PC assistant, often without 
 rule: they lay down what he does from now on, every time they say or do a certain thing, or correct such a rule. “when I write open Word”, “I meant, you should open Word”, “no, use Word when I write”.
 question about a rule: they ask what he, the assistant, does when they say or do a certain thing. “when I write what do you do”, “what happens if I say I'm leaving”, “hey when I say let's read what should you do”.
 about a workspace: a workspace is how all the windows stand together, kept under a name. They want it kept, or want it back. “save my workspace as school”, “open my school workspace”, “bring my drawing setup back”.
-order: one thing to do now or once, also a reminder for later, also with what they do meanwhile. “play jazz while I read”, “remind me when I'm home at 5”, “show me a bird”, “show me my photos”.
+order: one thing to do now or once, also a reminder for later, also with what they do meanwhile. “play jazz while I read”, “remind me when I'm home at 5”, “show me a bird”, “show me my photos”, “where is plan.docx”.
 how to: they want to learn or be shown how something is done in a program or on the PC, or where in it something is. “how do I crop this”, “show me how to add a page number”, “where is the button for the grid”.
 about the screen: a question about what they have before them on the screen right now: this error, this window, what they have selected, their other screen. “what does this mean”, “why is this red”.
+set the PC: make one program louder, quieter or mute, choose the speakers or the microphone, make the screen brighter or darker, or put windows on a side or beside each other. “turn Chrome down”, “the screen is too bright, 30”, “Word on
+the left, browser on the right”, “sound to the headphones”. Music and how loud it plays is an order.
+about the state of the PC: how the computer itself is doing or what is in it: that it is slow, what crashed or went wrong lately, the internet connection, room on the disk, devices, updates, backups, or whether a game would run on it. “why is
+the computer so slow today”, “is my internet all right”, “would it run Cyberpunk”. Not “this” or “here” on the screen, and not where a file is.
 automation: he shall do something by himself whenever a certain thing happens or a time comes, and they do not say it themselves each time. “every Friday at six make a copy of my folder”, “when a download is
 finished move it to my documents”, “whenever I open the game mute the chat”.
 background task: a piece of work with several parts, or one he shall do meanwhile or on his own. “look up three phones, compare them and write it into a file”, “tidy my downloads in the background”.
@@ -242,7 +246,7 @@ def purpose(message):
         return "other"
     try:
         found = json.loads(conversation.turn(PURPOSE, dict(message=message[:400]), obj(message_is=dict(type="string", enum=[
-            "remark", "order", "rule", "question about a rule", "how to", "about the screen", "tell me when", "automation", "background task", "about his tasks", "about a workspace", "other question"])), max_tokens=26, temperature=0, slot=4))["message_is"]
+            "remark", "order", "rule", "question about a rule", "how to", "about the screen", "set the PC", "about the state of the PC", "tell me when", "automation", "background task", "about his tasks", "about a workspace", "other question"])), max_tokens=26, temperature=0, slot=4))["message_is"]
     except (ValueError, KeyError):
         return "other"
     if found == "question about a rule" and len(message.split()) < 5:       # “what do you do” names no situation
@@ -252,7 +256,7 @@ def purpose(message):
             found = "rule" if json.loads(conversation.turn(BY_ITSELF, dict(message=message[:400]), obj(set_off_by=dict(type="string", enum=["their words", "an event"])), max_tokens=14, temperature=0, slot=4))["set_off_by"] == "their words" else found
         except (ValueError, KeyError):
             pass
-    return {"rule": "rule", "question about a rule": "question", "how to": "how", "about the screen": "screen", "tell me when": "watch", "automation": "automation", "background task": "background", "about his tasks": "manage", "about a workspace": "manage"}.get(found, "other")
+    return {"set the PC": "set", "about the state of the PC": "pc", "rule": "rule", "question about a rule": "question", "how to": "how", "about the screen": "screen", "tell me when": "watch", "automation": "automation", "background task": "background", "about his tasks": "manage", "about a workspace": "manage"}.get(found, "other")
 
 
 def meant(message):
