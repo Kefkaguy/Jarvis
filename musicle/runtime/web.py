@@ -177,6 +177,14 @@ def from_bing(query, russian):
     return [f"- {i.findtext('title')} <{i.findtext('link')}> {(i.findtext('description') or '')[:260]}" for i in items][:6]
 
 
+def results(query):
+    """What the web has for some words, as rows with title, address and a few lines."""
+    russian = any("а" <= c <= "я" for c in query.lower())
+    reply = feed("https://www.bing.com/search", q=query, format="rss", setlang="ru" if russian else "en")
+    rows = [dict(title=i.findtext("title") or "", url=i.findtext("link") or "", text=i.findtext("description") or "") for i in ElementTree.fromstring(reply.content).iter("item")]
+    return [r for r in rows if r["url"].startswith("http") and r["title"]]
+
+
 def from_wikipedia(query, russian):
     data = feed(f"https://{'ru' if russian else 'en'}.wikipedia.org/w/api.php", action="query", format="json",
                 generator="search", gsrsearch=query, gsrlimit=3, prop="extracts", exintro=1, explaintext=1,

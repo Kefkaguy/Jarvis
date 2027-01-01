@@ -83,9 +83,20 @@ def words(image):
     if len(results) == 1:
         return results[0][1]
     english, russian = results[0][1], results[1][1]
-    cyrillic = [i for i in russian if len(RUSSIAN.findall(i.text)) >= .22 * max(1, sum(c.isalpha() for c in i.text))
-                and len(RUSSIAN.findall(i.text)) > 1]
+    cyrillic = [i for i in russian if is_russian(i.text)]
     return cyrillic + [i for i in english if not any(overlap(i, c) for c in cyrillic)]
+
+
+def is_russian(text):
+    """Whether a line really is Russian. The Russian reader makes Cyrillic look-alikes out of small Latin letters, and those come mixed with Latin ones or as scraps of two or three letters."""
+    letters = [c for c in text if c.isalpha()]
+    own = [c for c in letters if "\u0400" <= c <= "\u04ff"]
+    words_ = re.findall(r"[^\W\d_]+", text)
+    whole = [w for w in words_ if all("\u0400" <= c <= "\u04ff" for c in w)]
+    mixed = [w for w in words_ if w not in whole and any("\u0400" <= c <= "\u04ff" for c in w)]
+    if len(RUSSIAN.findall(text)) < max(2, .22 * len(letters)) or len(own) < .6 * len(letters) or len(mixed) > len(whole) / 3:
+        return False
+    return any(len(w) > 3 for w in whole) or len(words_) <= 2 and len(whole) == len(words_)
 
 
 def joined(run, grow):
@@ -210,7 +221,10 @@ def selected(handle, wait=1.1):
 
 def read(handle, image, corner):
     """Everything readable in the window, top to bottom."""
-    text = _pool.submit(words, image)
+    import page
+    web = page.read(handle, 1.5) if handle else None        # a browser, or a program built like one, tells its words itself
+    told = [Item("text", text, (b[0] + b[2]) // 2 - corner[0], (b[1] + b[3]) // 2 - corner[1], b[2] - b[0], b[3] - b[1]) for b, text in web.texts] if web and len(web.lines) > 8 else []
+    text = _pool.submit((lambda _: [i for i in told if 0 <= i.x < image.width() and 0 <= i.y < image.height()]) if told else words, image)
     offered = _pool.submit(controls, handle, corner, (image.width(), image.height())) if handle else None
     try:
         items = offered.result(timeout=.7) if offered else []

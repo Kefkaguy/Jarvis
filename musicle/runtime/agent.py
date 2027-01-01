@@ -29,6 +29,7 @@ import permissions
 import pointer
 import reading
 import screen
+import surf
 import web
 from pc import Confirm
 
@@ -48,7 +49,7 @@ def tool(kind, /, **fields):
 
 STEP = dict(anyOf=[
     tool("open_app", name=SHORT, **LAST), tool("close_app", name=SHORT),
-    tool("chrome", account=dict(type="string", maxLength=90), go_to=REPLY, **LAST),
+    tool("chrome", account=dict(type="string", maxLength=90), go_to=REPLY, then=dict(type="string", maxLength=500), **LAST),
     tool("press", what=SHORT, double=dict(type="boolean"), **LAST), tool("look"),
     tool("type", text=TEXT, then=dict(type="string", enum=["nothing", "enter_to_search", "enter_to_send_message", "enter"])),
     tool("key", name=dict(type="string", enum=list(screen.KEYS))),
@@ -92,12 +93,12 @@ Using what is on screen: front_window is the program they are looking at, and wh
   also when its launcher is in front.
   A button acts on what is selected, so to start something else inside a program first press its name in the list. A
   button that then says Stop, Cancel or Launching, or is gone, has worked. Do not press it again.
-Chrome: chrome opens the listener's own Chrome. account is one of chrome_accounts, as listed, or empty when they
-  named none. go_to is a full address, or just the words to search Google for, or empty. To find something on a
-  site, open its result page right away instead of typing into its search field: for YouTube that is
-  https://www.youtube.com/results?search_query=words. Its items are shown right after it opens: press the result
-  that fits at once, never an ad. Leave go_to empty only when they want nothing but Chrome itself. A video starts by itself when its page opens. Do not press play on it,
-  that would stop it: once its page is open, finish. Decline optional cookies.
+Chrome: chrome opens the listener's own Chrome, where they are signed in. account is one of chrome_accounts, as listed, or empty when they
+  named none. go_to: a full address you are certain of, or just the words to search Google for. Empty to go on with the page that is open in front.
+  then: what is to be done or found out on the website, complete with everything they said about it, such as “tell them how many
+  followers each of their channels has” or “press the newest video”. It is carried out there to the end and you are told what came of it. Never press or type
+  on a website step by step yourself. Empty only when an open page is all they want. For YouTube open https://www.youtube.com/results?search_query=words
+  right away. A video starts by itself when its page opens.
 Files: use an absolute local path returned by a tool or last_results, or desktop, documents, downloads,
   pictures, music, videos or home, then / and the rest. Closest names are suggestions only. Never
   change a near match or choose between ambiguous matches without the listener identifying it.
@@ -254,7 +255,7 @@ def tools_for(request):
     return {"on the files themselves": FILES, "with the controls of the PC": CONTROLS}.get(way)
 
 
-RESUME = """Jarvis asked the listener a question and message is their answer. choice: yes when they agree, no when they
+RESUME = """Jarvis asked the listener a question and message is their answer. choice: yes when they agree or say that what was asked of them is done, no when they
 refuse or want to stop, answer when they give the detail that was asked for, other when they say
 something unrelated or ask for a different thing."""
 
@@ -269,7 +270,7 @@ QUESTIONS = dict(
             use_my_files_online="Что-то в интернете требует {} из ваших файлов, сэр. Продолжить?"))
 
 # What the screen shows while a step runs.
-LABELS = dict(open_app="Opening {name}", close_app="Closing {name}", chrome="Opening Chrome {account}", look="Looking",
+LABELS = dict(open_app="Opening {name}", close_app="Closing {name}", chrome="Opening Chrome", look="Looking",
               press="Pressing {what}", type="Typing: {text}", key="Pressing {name}", scroll="Scrolling {where}",
               list_folder="Looking in {path}", create_folder="Creating {path}", find_files="Finding {name}",
               write_file="Writing {path}", add_to_file="Writing {path}", read_file="Reading {path}",
@@ -322,6 +323,10 @@ def step_plays(said):
 ON_SCREEN = {"open_app", "chrome", "press", "type", "key", "scroll", "look", "open_path", "arrange"}
 
 
+class Waits(Exception):
+    """The person has to do something themselves before it goes on."""
+
+
 class Agent:
     slot = 1        # the place where the model keeps its prompt ready
     tools = None    # all of them, or only these
@@ -363,7 +368,7 @@ class Agent:
         """Continue after a question. Returns (handled, outcome)."""
         job, self.waiting = self.waiting, None
         permission = bool(job["pending"]) and job["pending"][1] in ("allowed", "place")
-        if time.monotonic() - job["asked_at"] > (3600 if permission else 180):       # a button can be pressed after a cup of tea
+        if time.monotonic() - job["asked_at"] > (3600 if permission or job["pending"] and job["pending"][1] == "theirs" else 180):       # a button can be pressed after a cup of tea
             return False, None
         choices = ["yes", *(["always"] if permission else []), "no", "other"] if job["pending"] else ["answer", "no", "other"]
         if permission and not access.pressed(message) and len(message.split()) > 6:       # that is a new order and no yes to this
@@ -394,7 +399,7 @@ class Agent:
 
     def go(self, job, active, progress, agreed=None, kind=None):
         """agreed is a step the listener just said yes to, for the one reason named by kind."""
-        job["active"] = active
+        job["active"], job["progress"] = active, progress
         for _ in range(22 - len(job["calls"])):
             if not active():
                 return None
@@ -452,12 +457,19 @@ class Agent:
                 self.live.step(label, step["tool"] in ON_SCREEN)
             try:
                 result = self.attempt(job, step, sure)
+            except Waits as need:
+                question = (f"Дальше нужны вы, сэр: {need}. Скажите, когда будет готово." if job["language"] == "ru" else f"This part is yours, sir: {need}. Tell me when it is done.")
+                job.update(pending=(step, "theirs"), question=question, asked_at=time.monotonic())
+                self.waiting = job
+                return dict(reply=question, follow=True, music=None)
             except Confirm as need:
                 question = QUESTIONS[job["language"]][need.kind].format(aloud(need.target))
                 job.update(pending=(step, need.kind), question=question, asked_at=time.monotonic())
                 self.waiting = job
                 return dict(reply=question, follow=True, music=None, card=access.card(job["language"] == "ru") if need.kind in ("allowed", "place") else None)
             self.record(job, step, result)
+            if step.get("last") and job.pop("told_there", "") and job["worked"] and not job["trip"].left.strip():
+                return self.end(job, job["trip"].said)
             if step.get("last") and job["worked"]:
                 if left := self.left(job, step["reply"]):
                     # He was not looking at what this step brought up, so he looks now.
@@ -544,7 +556,7 @@ class Agent:
             job["asked"].add(agreed)
         try:
             return self.do(job, step, agreed)
-        except Confirm:
+        except (Confirm, Waits):
             raise
         except (ValueError, Problem) as refused:
             return f"Not done. {refused} {getattr(refused, 'hint', '') or ''}".strip()
@@ -630,11 +642,70 @@ class Agent:
         said += " items now:\n" + reading.listed(items)
         return (said, screen.as_message(image, 1280)) if picture else said
 
-    def judged(self, job, label, agreed):
+    # What a trip through websites needs from the PC, see surf.py
+
+    def front_window(self):
+        return screen.front()[0]
+
+    def keys(self, handle, name):
+        """A key for this very window, or none at all."""
+        screen.raise_up(handle)
+        if screen.user.GetForegroundWindow() != handle:
+            raise ValueError("The window did not come to the front.")
+        screen.press_key(name)
+
+    def typed(self, handle, box, text):
+        if box and not self.clicked(handle, box):
+            return False
+        screen.raise_up(handle)
+        if screen.user.GetForegroundWindow() != handle or screen.secret_field():
+            return False
+        screen.press_key("select_all")
+        screen.write(text)
+        return True
+
+    def clicked(self, handle, box):
+        """With the mouse, for what does not answer otherwise."""
+        screen.raise_up(handle)
+        left, top, right, bottom = screen.bounds(handle)
+        x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+        if not (left <= x < right and top <= y < bottom) or box[2] <= box[0]:
+            return False
+        screen.mouse(x, y, 1)
+        return True
+
+    def pointed(self, handle, box, label):
+        if self.live:
+            x1, y1, x2, y2 = screen.bounds(handle)
+            self.live.point(min(1, max(0, ((box[0] + box[2]) / 2 - x1) / max(1, x2 - x1))), min(1, max(0, ((box[1] + box[3]) / 2 - y1) / max(1, y2 - y1))), label)
+
+    def surfed(self, job, step, agreed):
+        """Goes through websites until what was asked for is done or found."""
+        trip = job.get("trip")
+        on = trip and trip.goal == step["then"]
+        if not on:
+            trip = job["trip"] = surf.Trip(step["then"], job["words"])
+        trip.agreed = agreed
+        def progress(label):
+            job["progress"](label)
+            if self.live:
+                self.live.step(label, True)
+        try:
+            said = trip.run(self, job, job["active"], progress, "" if on else step["go_to"], "" if on else meant(step["account"], [job["words"], job["task"], *job["earlier"]]))
+        except surf.Stop as need:
+            raise Waits(str(need))
+        finally:
+            job["target"], job["online"] = trip.handle or job["target"], True
+        job["worked"] = bool(said)
+        job["told_there"] = trip.said = said or ""
+        job["done"] += ["on the website: " + s for s in trip.steps[-8:]]
+        return f"Done there as far as it goes. What came of it: {said}" + (f" Still missing: {trip.left}" if trip.left.strip() else "") if said else "Stopped."
+
+    def judged(self, job, label, agreed, always=False):
         """Asks only about buttons whose words sound like they matter."""
         if any(word in label.lower() for word in ("captcha", "robot", "робот", "капч")):
             raise ValueError("Checks for being human are for the listener. Finish and ask them to do it.")
-        if not WEIGHTY.search(label):
+        if not always and not WEIGHTY.search(label):
             return
         effect = json.loads(conversation.turn(JUDGE, dict(control=label, program=screen.front()[1]), dict(
             type="object", additionalProperties=False, required=["effect"], properties=dict(
@@ -860,7 +931,11 @@ class Agent:
         if name == "close_app":
             return pc.close_app(step["name"])
         if name == "chrome":
+            if step["then"].strip():
+                return self.surfed(job, step, agreed if agreed not in ("theirs", "allowed", "place") else None)
             account = meant(step["account"], [job["words"], job["task"], *job["earlier"]])
+            if not step["go_to"].strip() and not account and job["calls"] and chrome.in_front():
+                return "Chrome is open already. Say under then what is to be done on the page."
             said = chrome.open_chrome(account, step["go_to"])
             job["target"], _ = screen.front()
             job["worked"] = said.startswith("Chrome is open")

@@ -53,6 +53,12 @@ def destination(text):
     return "https://www.google.com/search?q=" + quote_plus(text)
 
 
+def in_front():
+    import screen
+    handle, _ = screen.front()
+    return any(h == handle and app["exe"] == "chrome" for h, app in apps.windows())
+
+
 def open_chrome(account, url):
     if url.strip():
         url = destination(url)
