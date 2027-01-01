@@ -17,21 +17,23 @@ import learned
 import library as lib
 import memory
 import mind
+import components
 import models3d
 import permissions
 import russian
 import shell
 import sound
-from assets import PACKAGED
+from assets import HOME, PACKAGED
 from files import Files, spawn
 from you import Meeting
 import you
 from rpc import Problem, method
 
-FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False, arrivals=True, flows=True, care=True,
+FLAGS = dict(speak=True, speak_typed=True, wake=True, overhear=True, checkin=True, stay=True, savechat=True, learn=False, awareness=True, look=True, diary=True, live=True, along=False, arrivals=True, flows=True, care=True, live_words=True,
              occasional=True, reminders=True, autocopy=False, tracking=False, projects=False, hotkey=False)
 NUMBERS = dict(window=(8, 0, 30), minutes=(60, 5, 240), diary_hours=(2, 1, 12), voice_volume=(100, 20, 100))
-LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str))
+LOOKS = dict(motion=(True, bool), core=("full", str), deeds=(True, bool), rail=(True, bool), chatlist=(True, bool), keep=(0, int), microphone=("", str), theme=("void", str), accent=("", str), orb=("closed", str), hud=(False, bool), hud_parts=("clock,next,task,pc,music,words", str), hud_screen=(0, int), keys=("{}", str), widgets=("", str),
+             widget_way=("auto", str), opening=(True, bool), dock=(True, bool), dock_width=(460, int), studio=("", str))
 WAYS = ("auto", "explain", "guide", "do")
 UPLOADS = Path(tempfile.gettempdir()) / "jarvis-files"
 
@@ -90,6 +92,17 @@ class Desk(Files, Meeting):
         return dict(out, way=self.a.beside.way(), memory=memory.mode(), startup=shell.starts_with_windows(), parallel=self.a.models.options()["parallel"], microphones=self.a.microphones())
 
     @method(window=True)
+    def displays(self, to=None):
+        """All screens, and the window on another one when asked."""
+        if to is not None:
+            self.a.companion.next_screen(None if to < 0 else to)
+        return self.a.companion.screens()
+
+    @method(window=True)
+    def compact(self, on=None):
+        self.a.companion.compact(on)
+
+    @method(window=True)
     def set(self, key, value):
         a = self.a
         if key == "startup":
@@ -117,10 +130,14 @@ class Desk(Files, Meeting):
         else:
             raise Problem("Unknown setting")
         a.prefs.sync()
-        if key == "hotkey":
-            a.hotkey()
-            if value and not a.enabled("hotkey"):
-                raise Problem("Ctrl + Alt + J is used by another program.")
+        if key in ("hotkey", "keys"):
+            lost = a.hotkey()
+            if lost:
+                raise Problem(f"{', '.join(k.replace('+', ' + ') for k in lost)} is used by another program, or is no shortcut for all programs.", "Take one with Ctrl, Alt or the Windows key in it.")
+        if key in ("orb", "hud", "hud_parts", "hud_screen", "accent"):
+            if key == "hud_screen" and a.companion.hud:
+                a.companion.place("hud", a.companion.hud)
+            a.companion.settle()
         if key in ("learn", "tracking", "projects", "reminders", "awareness", "minutes"):
             a.brain.call("settings")
             if key == "awareness":
@@ -319,6 +336,56 @@ class Desk(Files, Meeting):
         else:
             self.a.brain.call("mend", id=id, how=how, project=project, kind=kind, next=next)
         self.refreshed()
+
+    @method
+    def task_keep(self, body, project=0):
+        """A task for the board."""
+        if not body.strip():
+            raise Problem("What is to be done?")
+        self.a.brain.call("save", kind="open", body=body.strip()[:300], source="told", project=int(project))
+        self.refreshed()
+
+    @method
+    def web(self):
+        """Everything he knows as points, and what connects them: a common project, and a near meaning."""
+        m, nodes, edges = self.a.mind, [], []
+        rows = [r for r in m.memories(all=True) if r["state"] in mind.LIVING and r["kind"] != "manner"]
+        m.near("sync", rows, most=1)       # lays down what is new, so that it has a place as well
+        for p in m.projects():
+            nodes.append(dict(id=f"project {p['id']}", kind="project", name=p["name"], text=p["about"] or p["name"], at=p["last"], sub="Project"))
+        known = {n["id"] for n in nodes}
+        for r in rows[:400]:
+            nodes.append(dict(id=f"memory {r['id']}", kind="memory", name=r["body"][:60], text=r["body"], at=r["at"], sub={"open": "To finish", "decision": "Decided", "goal": "Aim", "like": "Likes"}.get(r["kind"], "About you")))
+            if f"project {r['project']}" in known:
+                edges.append([f"memory {r['id']}", f"project {r['project']}", 1.])
+        for d in self.a.brain.call("days", most=40)["days"]:
+            nodes.append(dict(id=f"day {d['id']}", kind="day", name=f"{datetime.fromtimestamp(d['at']):%d %B}", text=d["body"], at=d["at"], sub="Day"))
+        for c in self.a.chats.list()[:60]:
+            nodes.append(dict(id=f"talk {c['id']}", kind="talk", name=c["title"], text=c["last"] or c["title"], at=c["used"], sub="Conversation"))
+        have = {n["id"] for n in nodes}
+        edges += [e for e in self.a.atlas.ask("web", sources=["memory", "day", "project", "talk"], least=.42, most=3)["edges"] if e[0] in have and e[1] in have]
+        return dict(nodes=nodes, edges=edges)
+
+    @method
+    def studio(self, name="", things=None, drop=False):
+        """The rooms of the 3D workspace."""
+        file = HOME / "rooms.json"
+        try:
+            rows = [r for r in json.loads(file.read_text(encoding="utf8")) if r.get("name")]
+        except (OSError, ValueError, AttributeError, TypeError):
+            rows = []
+        if name.strip():
+            rows = [r for r in rows if r["name"] != name.strip()]
+            if not drop:
+                good = [dict(id=str(t["id"])[:80], name=str(t["name"])[:80], at=[float(x) for x in t["at"]][:9]) for t in (things or [])[:60] if len(t.get("at", [])) == 9]
+                rows.insert(0, dict(name=name.strip()[:40], things=good))
+            components.write(file, rows[:40])
+        return rows
+
+    @method
+    def chart_file(self, id):
+        import numbers_
+        return numbers_.chart(self.a.atlas.file(id))
 
     @method
     def project(self, id=0, how="", name="", about="", folder=None, state=None):

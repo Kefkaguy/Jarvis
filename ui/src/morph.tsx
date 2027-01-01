@@ -1,4 +1,5 @@
 // Twelve thousand particles that turn from one object into the next. The shapes were made once by tools/make_shapes.py and come with Jarvis.
+import { shade } from './themes'
 import { useEffect, useRef } from 'preact/hooks'
 import { call } from './bridge'
 import { quiet } from './store'
@@ -21,10 +22,10 @@ void main() {
   gl_Position = vec4(at.xy * 3.05 * vec2(min(1., 1. / aspect), min(1., aspect)), 0., z);
   gl_PointSize = scale * (.8 + seed.y * .45 + going * .35 + light * .3 + beside) / z;
 }`
-const FRAGMENT = `precision mediump float; varying float light, seen, going;
+const FRAGMENT = `precision mediump float; varying float light, seen, going; uniform vec3 ion;
 void main() {
   float d = length(gl_PointCoord - .5) * 2.; if (d > 1. || seen < .02) discard;
-  vec3 deep = vec3(.05, .20, .36), ion = vec3(.30, .70, 1.), bone = vec3(.97, .99, 1.);
+  vec3 deep = ion * .3, bone = vec3(.97, .99, 1.);
   vec3 c = light < .45 ? mix(deep, ion, light / .45) : mix(ion, bone, (light - .45) / .55); c = mix(c, vec3(.5, .83, 1.), going * .55);
   gl_FragColor = vec4(c, smoothstep(1., .3, d) * seen * (.5 + .5 * light) * (1. - going * .25));
 }`
@@ -52,7 +53,8 @@ export function start(canvas: HTMLCanvasElement, first: Shape, ways: Ways = {}) 
   let to = first.at, out = first.out, from = new Float32Array(n * 4), back = new Float32Array(n * 3)      // a shape may be left halfway, so the start is kept as numbers
   for (let i = 0; i < n; i++) { const r = 1.5 + Math.random() * 1.6, u = Math.random() * 2 - 1, v = Math.random() * 6.283, q = Math.sqrt(1 - u * u); from.set([r * q * Math.cos(v), r * u, r * q * Math.sin(v), .5], i * 4) }
   const setA = buffer('a', 4, from), setB = buffer('b', 4, to), setNA = buffer('na', 3, back), setNB = buffer('nb', 3, out); buffer('seed', 3, seeds)
-  const at = Object.fromEntries(['p', 't', 'turn', 'tilt', 'aspect', 'scale', 'spot'].map(k => [k, g.getUniformLocation(program, k)]))
+  const tone = shade('ion')
+  const at = Object.fromEntries(['p', 't', 'turn', 'tilt', 'aspect', 'scale', 'spot', 'ion'].map(k => [k, g.getUniformLocation(program, k)]))
   let p = 0, last = performance.now(), time = 0, alive = true, spot = [0, 0, 0, 0], want4 = 0, still = 0, shown = 0, kept = 0, lean = [0, 0], want = [0, 0], frame = 0, dirty = true
   const fit = () => { const d = Math.min(2, devicePixelRatio), w = canvas.clientWidth * d, h = canvas.clientHeight * d; if (w && h && (canvas.width !== w || canvas.height !== h)) { canvas.width = w; canvas.height = h; g.viewport(0, 0, w, h); dirty = true } }
   const size = new ResizeObserver(fit); size.observe(canvas); fit()
@@ -70,7 +72,7 @@ export function start(canvas: HTMLCanvasElement, first: Shape, ways: Ways = {}) 
     lean = lean.map((v, i) => v + (want[i] - v) * Math.min(1, step * 4)); spot[3] = Math.abs(want4 - spot[3]) < .01 ? want4 : spot[3] + (want4 - spot[3]) * Math.min(1, step * 7)
     const turn = (calm ? 0 : Math.sin(time * .42) * (ways.sway ?? .34)) + lean[0] * (ways.sway === undefined ? 1 : .35), tilt = (ways.tilt ?? .24) + lean[1] * (ways.sway === undefined ? 1 : .35)
     g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT)
-    g.uniform1f(at.p, p); g.uniform1f(at.t, calm ? 0 : time); g.uniform1f(at.turn, turn); g.uniform1f(at.tilt, tilt); g.uniform4f(at.spot, spot[0], spot[1], spot[2], spot[3]); g.uniform1f(at.aspect, canvas.width / canvas.height); g.uniform1f(at.scale, Math.min(canvas.width, canvas.height) / 48)
+    g.uniform3fv(at.ion, tone); g.uniform1f(at.p, p); g.uniform1f(at.t, calm ? 0 : time); g.uniform1f(at.turn, turn); g.uniform1f(at.tilt, tilt); g.uniform4f(at.spot, spot[0], spot[1], spot[2], spot[3]); g.uniform1f(at.aspect, canvas.width / canvas.height); g.uniform1f(at.scale, Math.min(canvas.width, canvas.height) / 48)
     g.drawArrays(g.POINTS, 0, n)
     if (ways.tell) {
       const c = Math.cos(turn), d = Math.sin(turn), e = Math.cos(tilt), f = Math.sin(tilt), a = canvas.width / canvas.height, w = canvas.clientWidth, h = canvas.clientHeight

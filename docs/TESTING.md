@@ -207,3 +207,10 @@ Drawings (free SVG) were the weakest card: clumsy, and about 25 seconds. Since 4
 - One conversation in the real window, judged by the file and not by the answer: write, “do it again and write hehe”, “again”, delete the first line, replace everything, “undo that”. 116 follow-ups told apart: 111.
 - `test_tasks.py` replaces a file and takes it back: the bin then holds two versions of one name, and the right one has to return.
 - Pictures of the card during and half a second after a task, on the conversation page.
+
+## 4.8.0, interface
+
+- `test_interface.py`, eleven checks. One of them: no two functions of the page share a name, which had broken a page.
+- In the real window: both sentences from the owner's pictures, folders, a chart from a file and its changes in three steps, the side with tabs, board, web, 3D room with three things, two themes, start, small window. Orb and panel shown for a second on the
+  desktop, with their flags read back. 53 sentences told apart: 52.
+- Not tried: words while speaking with a real voice, a second screen, dragging the orb, all shortcuts from other programs, a web with hundreds of points.

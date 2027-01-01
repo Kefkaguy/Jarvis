@@ -4,7 +4,7 @@ import { call } from './bridge'
 import { quiet } from './store'
 
 let engine: Promise<void> | null = null
-const viewer = () => engine ??= call('app.scene').then(() => { if (!(window as any).__scene) throw { message: 'The 3D viewer did not start.' } }).catch(p => { engine = null; throw p })
+export const viewer = () => engine ??= call('app.scene').then(() => { if (!(window as any).__scene) throw { message: 'The 3D viewer did not start.' } }).catch(p => { engine = null; throw p })
 export function Stage({ id, class: more = '' }: { id: string; class?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null), [state, set] = useState('Fetching the model')
   useEffect(() => {

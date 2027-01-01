@@ -17,13 +17,21 @@ import components
 from assets import HOME, PACKAGED
 from rpc import Problem, method
 
-VERSION = "4.7.2"
+VERSION = "4.8.0"
 APP = Path(__file__).resolve().parents[1]
 BACKUPS = HOME.parent / "backups"
 SOURCE = HOME / "update-source.json"
 KEEP = 5
-PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "*.sqlite.folders")
+PERSONAL = ("*.sqlite", "model.json", "model-folders.json", "storage.json", "voices/russian.txt", "permissions.json", "components.json", "programs.json", "about-you.json", "habits.json", "names.json", "private.json", "flows.json", "workspaces.json", "backups.json", "rooms.json", "*.sqlite.folders")
 NOTES = [
+    dict(version="4.8.0", title="A place for everything", items=[
+        "What he makes for you to use moves to the right side and stays there, with tabs, until you close it",
+        "“What is in this folder” looks into the folder. “Find another one” goes on with what he showed you last",
+        "An orb on the desktop, a clear panel over it, and a small window, each under Settings, Desktop. Your words appear while you speak",
+        "Six themes and your own colour, your own shortcuts, and a start with the core building itself",
+        "The command page shows what matters now, or the panels you choose",
+        "Memory has a board for your projects and a web of everything he knows",
+        "Workspace is a room for 3D things. Charts have nine forms, can be made from a CSV file, and never with invented numbers"]),
     dict(version="4.7.2", title="Cleaner while he works", items=[
         "The live picture no longer hangs over the whole window when a task ends",
         "Work on a file shows one slim line. A window is only shown when he really works in one",

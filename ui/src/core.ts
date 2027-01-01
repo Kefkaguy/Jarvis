@@ -93,6 +93,7 @@ export class Core {
   private heard = new Float32Array(12)
   private lit = [...ION]
   private steel = [...ASH]
+  private own: number[] = [...ION]
   private spin = 0
   private shown = 0
   private last = 0
@@ -118,6 +119,8 @@ export class Core {
     requestAnimationFrame(loop)
   }
 
+  /** The colour of the theme. */
+  tint(c: number[]) { this.own = c; this.touched = performance.now() }
   setLight(on: boolean) { if (on !== this.light) { this.light = on; this.build() } }
 
   private build() {
@@ -182,7 +185,7 @@ export class Core {
     const target = this.phase === 'loading' ? this.progress : 1
     this.shown += (target - this.shown) * (still ? 1 : 1 - Math.exp(-dt * 2.6))
     for (let i = 0; i < 12; i++) this.heard[i] += (this.bands[i] - this.heard[i]) * (1 - Math.exp(-dt * (this.bands[i] > this.heard[i] ? 26 : 7)))
-    const lit = this.phase === 'error' ? AMBER : this.phase === 'asleep' ? ASH : ION, steel = this.phase === 'asleep' ? ASH : STEEL
+    const lit = this.phase === 'error' ? AMBER : this.phase === 'asleep' ? ASH : this.own, steel = this.phase === 'asleep' ? ASH : STEEL
     for (let i = 0; i < 3; i++) { this.lit[i] += (lit[i] - this.lit[i]) * ease; this.steel[i] += (steel[i] - this.steel[i]) * ease }
 
     const dpr = Math.min(devicePixelRatio || 1, this.light ? 1 : 2), w = innerWidth, h = innerHeight

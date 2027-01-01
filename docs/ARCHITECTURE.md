@@ -173,3 +173,15 @@ Before the large decision two small questions are asked side by side: whether th
 
 `chats.on_the_pc` is asked before habits and before the large routing question, with what he did last in view, because “in there” means nothing without it. Work on a file goes straight to the worker with file tools only. `chores.file_meant` lets the
 model say what the file is called and looks up where it is. `agent.real` puts right a path with a made up user folder.
+
+## Interface (4.8)
+
+- `dock.tsx` holds what can be used: a card of the newest answer moves there by itself (`lively` says which sorts), `Place` draws it in the conversation as a card or as a word where it is now. The shell has a third column of the width `--side`.
+- `themes.ts`: a theme is a set of colours. `style.css` uses names only, white and accent in parts through `color-mix`. A light theme turns the clouds of light round with a filter. Shaders and canvases ask `shade` and `colour`.
+- `keys.ts` lists what can be done with keys. Those from any program are also in `companion.GLOBAL`, and a test holds both together.
+- `companion.py`: the orb and the clear panel are painted by Qt and not by a second browser. The panel lets clicks through (`WindowTransparentForInput`), neither takes the focus, and both hide while something fills the screen.
+- `widgets.tsx`: every panel has a `score`, the page shows the highest. `graph.tsx` draws what `desk.web` collects, its lines of near meaning come from the question `web` of atlas. `board.tsx` moves tasks with `mend`. `studio.tsx` and `room` in `scene.ts` are
+  the 3D room. `charts.tsx` draws, `numbers_.py` reads files, `cards.changed` alters a chart without touching its numbers.
+- `listener.py` sends `partial` while somebody speaks, one reading at a time and none in a pause.
+- `Guard` in `ui.tsx` keeps a fault inside one page.
+- `chats.on_the_pc` is asked for every message, side by side with the habits, with what he did and showed last in view. There is no list of words before it any more.

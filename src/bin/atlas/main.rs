@@ -143,6 +143,19 @@ impl Atlas {
                 let ids: Vec<i64> = v["hits"].as_array().map(|a| a.iter().filter_map(V::as_i64).collect()).unwrap_or_default();
                 if v["closed"] == true { shape::closed() } else { shape::open(db, &ids, text(v, "inside"), v["wide"].as_f64().unwrap_or(2.) as f32)? }
             }
+            "inside" => {
+                // What lies directly in a folder: its folders first, then the newest.
+                let folder = text(v, "folder").replace('/', "\\");
+                let folder = folder.trim_end_matches('\\');
+                let kinds = list(v, "kinds");
+                let rows: Vec<V> = db
+                    .prepare("SELECT id,source,key,name,folder,kind,size,at FROM items WHERE source='file' AND rtrim(folder,'\\')=? ORDER BY kind<>'folder',at DESC LIMIT 1000")?
+                    .query_map([folder], |r| {
+                        Ok(json!({"id":r.get::<_, i64>(0)?,"source":r.get::<_, String>(1)?,"key":r.get::<_, String>(2)?,"name":r.get::<_, String>(3)?,"folder":r.get::<_, String>(4)?,"kind":r.get::<_, String>(5)?,"size":r.get::<_, i64>(6)?,"at":r.get::<_, i64>(7)?,"match":"name","text":"","score":1.}))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?;
+                json!({"found":rows.into_iter().filter(|r| kinds.is_empty() || kinds.iter().any(|k| r["kind"] == k.as_str())).collect::<Vec<_>>()})
+            }
             "files" => {
                 let mut rows = vec![];
                 for id in v["ids"].as_array().into_iter().flatten().filter_map(V::as_i64) {
@@ -179,6 +192,33 @@ impl Atlas {
                     }
                 }
                 best.map_or(json!({}), |b| json!({"file":b.1,"folder":b.2}))
+            }
+            "web" => {
+                // Which entries mean something near to each other: for each one its closest few.
+                let sources = list(v, "sources");
+                let places = self.with.places.read().unwrap();
+                let mut all = vec![];
+                for s in &sources {
+                    let mut q = db.prepare_cached("SELECT id,key FROM items WHERE source=? ORDER BY at DESC LIMIT 500")?;
+                    for r in q.query_map([s], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+                        let (id, key) = r?;
+                        if let Some(p) = places.place_of(id) {
+                            all.push((s.clone(), key, p))
+                        }
+                    }
+                }
+                let (least, most) = (v["least"].as_f64().unwrap_or(0.45) as f32, v["most"].as_u64().unwrap_or(3) as usize);
+                let mut edges = vec![];
+                for (i, a) in all.iter().enumerate() {
+                    let mut near: Vec<(f32, usize)> = all.iter().enumerate().filter(|(j, _)| *j != i).map(|(j, b)| (words::near(&a.2, &b.2[..]), j)).filter(|n| n.0 >= least).collect();
+                    near.sort_by(|x, y| y.0.total_cmp(&x.0));
+                    for (s, j) in near.into_iter().take(most) {
+                        if i < j || !edges.iter().any(|e: &(usize, usize, f32)| e.0 == j && e.1 == i) {
+                            edges.push((i, j, s))
+                        }
+                    }
+                }
+                json!({"edges":edges.iter().map(|(i, j, s)| json!([format!("{} {}", all[*i].0, all[*i].1), format!("{} {}", all[*j].0, all[*j].1), s])).collect::<Vec<_>>()})
             }
             "alike" => {
                 // How near each text lies to any of some others. Compares meanings, whatever the words or the language.

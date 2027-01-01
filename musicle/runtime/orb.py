@@ -96,7 +96,7 @@ class Surface(QObject):
                  else "No model is switched on" if phase == "asleep" else "Say what you need")
         wake = "off" if not a.ear or a.ear.once else "on" if a.ear.ready and a.api else "starting"
         bands = a.ear.bands if a.ear and a.capturing else a.bands if a.speaking else []
-        data = dict(title=title, line=a.answer, thread=a.thread_now(), wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
+        data = dict(title=title, line=f"“{a.partial}”" if a.partial and (a.capturing or a.transcribing) else a.answer, thread=a.thread_now(), wake=wake, phase=phase, bands=bands, progress=1 if a.warm else .7 if a.api else .3,
                     ready=bool(a.api), suspended=False, model=a.model_name, chatOn=a.model_on, task=a.status if phase == "acting" else "",
                     track=a.curr["title"] if a.curr else "", artist=a.curr["artist"] if a.curr else "",
                     position=int(a.position or 0), duration=a.duration, volume=a.level, play=a.play_label, saved=a.saved, video=a.video.isVisible(),

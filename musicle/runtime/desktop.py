@@ -20,6 +20,7 @@ import atlas
 import finds
 from beside import Beside
 from chores import Chores
+from companion import Companion
 from computer import Computer, answer as about_the_pc, put as set_the_pc
 import learned
 import mind
@@ -98,6 +99,7 @@ class App(QMainWindow):
         self.speaking = False
         self.loaded = False
         self.waiting = False
+        self.partial = ""           # their words so far, while they are still speaking
         self.about_pc = ("", "")      # a question about the PC itself, for the worker who answers it
         self.searching = False
         self.lookup_timing = ""
@@ -166,6 +168,7 @@ class App(QMainWindow):
         self.desk = Desk(self)
         self.computer = Computer(bridge.emit, lambda title, text: self.signal.emit(lambda: self.notice(title, text)), lambda kind, **what: self.chores.flows.happened(kind, **what), lambda: not self.waiting and presence.available())
         self.computer.start()
+        self.companion = Companion(self)
         for prefix, service in (("app", self.desk), ("chats", self.chats), ("models", self.models), ("monitor", self.monitor), ("calendar", self.agenda), ("mail", self.mail),
                                 ("pc", self.computer), ("updates", Updates(bridge.emit, lambda: bridge.later(self.quit_app)))):
             bridge.service(prefix, service)
@@ -366,7 +369,8 @@ class App(QMainWindow):
                            and not (self.waiting or self.rendering or self.transcribing),
                            # His own voice saying his name must not wake him.
                            echo=lambda: self.speaking and bool(name_in(self.answer)),
-                           hear=self.transcribe, device=self.prefs.value("ui/microphone", ""))
+                           hear=self.transcribe, device=self.prefs.value("ui/microphone", ""),
+                           live=lambda: self.prefs.value("brain/live_words", True, type=bool))
             self.ear = ear
             ear.start()
 
@@ -429,6 +433,11 @@ class App(QMainWindow):
     def listen_event(self, kind, data):
         if kind == "overheard":
             return self.overheard(*data)
+        if kind == "partial":
+            if self.capturing:
+                self.partial = request_in(data) or data
+            return
+        self.partial = "" if kind != "audio" else self.partial
         if kind=="listen":
             reading.warm()
             # Speaking on before he has done anything continues the same request.
@@ -493,19 +502,17 @@ class App(QMainWindow):
         return self.prefs.value("brain/" + key, key in ("awareness", "occasional", "reminders"), type=bool)
 
     def hotkey(self):
-        import ctypes
-        user = ctypes.windll.user32
-        hwnd = ctypes.c_void_p(int(self.winId()))
-        user.UnregisterHotKey(hwnd, 721)
-        if self.enabled("hotkey") and not user.RegisterHotKey(hwnd, 721, 0x4003, 0x4A):
+        lost = self.companion.take_keys()
+        if self.companion.chosen_keys()[0]["talk"] in lost:
             self.prefs.setValue("brain/hotkey", False)
-            self.status = "Ctrl + Alt + J is already in use"
+            self.status = f"{self.companion.chosen_keys()[0]['talk'].replace('+', ' + ')} is already in use"
+        return lost
 
     def nativeEvent(self, eventType, message):
         import ctypes.wintypes
         msg = ctypes.wintypes.MSG.from_address(int(message))
-        if msg.message == 0x312 and msg.wParam == 721:
-            QTimer.singleShot(0, self.record)
+        if msg.message == 0x312 and msg.wParam in self.companion.caught:
+            QTimer.singleShot(0, lambda number=msg.wParam: self.companion.pressed(number))
             return True, 0
         return super().nativeEvent(eventType, message)
 
@@ -1931,6 +1938,7 @@ class App(QMainWindow):
         self.beside.close()
         self.chores.close()
         self.computer.close()
+        self.companion.close()
         self.atlas.close()
         task(self.mail.close)
         self.models.close()

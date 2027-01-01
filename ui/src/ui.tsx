@@ -1,5 +1,6 @@
 // Shared controls. Everything can be reached and used from the keyboard.
 import { signal } from '@preact/signals'
+import { Component } from 'preact'
 import type { ButtonHTMLAttributes, ComponentChildren, CSSProperties } from 'preact'
 import { createPortal } from 'preact/compat'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -45,6 +46,12 @@ export function Segments<T extends string>({ options, value, change, label }: { 
 export const Line = ({ value, ion }: { value: number | null; ion?: boolean }) =>
   <div class={`line ${ion ? 'ion' : ''} ${value === null ? 'wait' : ''}`} role="progressbar" aria-valuenow={value === null ? undefined : Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}><i style={value === null ? {} : { transform: `scaleX(${Math.max(0, Math.min(1, value))})` }} /></div>
 export const Empty = ({ title, children }: { title: string; children?: ComponentChildren }) => <div class="empty"><h3>{title}</h3>{children}</div>
+/** Keeps a fault where it happened. The rest of the window goes on working, and the page can be tried again. */
+export class Guard extends Component<{ children: ComponentChildren; name: string }, { lost: string }> {
+  state = { lost: '' }
+  componentDidCatch(e: any) { console.error(this.props.name, e?.stack ?? e); this.setState({ lost: String(e?.message ?? e) }) }
+  render() { return this.state.lost ? <div class="page"><div class="scroll"><div class="sheet"><Empty title="This part did not open"><p>{this.state.lost}</p><Button icon="again" onClick={() => this.setState({ lost: '' })}>Try again</Button></Empty></div></div></div> : this.props.children }
+}
 export const Group = ({ title, children }: { title: string; children?: ComponentChildren }) => <div class="group"><h3>{title}</h3>{children && <span>{children}</span>}</div>
 export const Trouble = ({ problem, retry }: { problem: Problem; retry?: () => void }) =>
   <div class="note bad" role="alert"><div class="grow"><b>{problem.message}</b>{problem.hint && <div>{problem.hint}</div>}</div>{retry && <Button icon="again" onClick={retry}>Retry</Button>}</div>

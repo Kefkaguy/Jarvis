@@ -1,5 +1,7 @@
 // Cards in a conversation. One purpose each, and the words around them make sense without them.
 import { Files } from './files'
+import { Chart } from './charts'
+import { JobCard } from './pages/tasks'
 import { signal } from '@preact/signals'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { call } from './bridge'
@@ -10,7 +12,6 @@ import { act, go, live, tell } from './store'
 import { Agenda } from './pages/calendar'
 import { Button, complain, Icon, IconButton, Over, Range } from './ui'
 
-const ROW = ['#58c0ff', '#ffb067', '#7fcf8a', '#a48bff']
 export const Frame = ({ title, children, tools, wide }: any) => <section class={'card ' + (wide ? 'wide' : '') + (title || tools ? '' : ' bare')}><header><h3 class="grow cut">{title}</h3>{tools}</header>{children}</section>
 
 function Sliders({ c }: { c: any }) {
@@ -24,20 +25,6 @@ function Sliders({ c }: { c: any }) {
     {curve && <svg class="plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={c.title}>{[0, .5, 1].map(k => <g key={k}><line x1="46" x2={W - 14} y1={py(curve.lo + (curve.hi - curve.lo) * k)} y2={py(curve.lo + (curve.hi - curve.lo) * k)} class="grid" /><text x="40" y={py(curve.lo + (curve.hi - curve.lo) * k) + 3.5} text-anchor="end">{nice(curve.lo + (curve.hi - curve.lo) * k)}</text></g>)}
       <path d={curve.p.map((q, i) => (i ? 'L' : 'M') + px(q[0]).toFixed(1) + ' ' + py(q[1]).toFixed(1)).join('')} class="curve" /><line x1={px(v[x.name])} x2={px(v[x.name])} y1="10" y2={H - 24} class="here" /><circle cx={px(v[x.name])} cy={py(made.plot!(v))} r="5" class="bead" /><text x={W - 14} y={H - 6} text-anchor="end">{x.label}</text></svg>}
     <div class="slides">{c.variables.map((q: any) => <label key={q.name}><span class="grow">{q.label}</span><Range label={q.label} min={q.min} max={q.max} step={step(q)} value={v[q.name]} live={n => set({ ...v, [q.name]: n })} change={n => set({ ...v, [q.name]: n })} /><b class="mono">{nice(v[q.name])} {q.unit}</b></label>)}</div></Frame>
-}
-function Chart({ c }: { c: any }) {
-  const [at, point] = useState<number | null>(null), W = 560, H = 230, L = 52, all = c.series.flatMap((s: any) => s.values), hi = Math.max(0, ...all) || 1, lo = Math.min(0, ...all), n = c.labels.length
-  const y = (v: number) => H - 34 - (v - lo) / (hi - lo) * (H - 56), slot = (W - L - 10) / n, x = (i: number) => L + slot * (i + .5)
-  if (c.kind === 'pie') {
-    const v = c.series[0].values, sum = v.reduce((a: number, b: number) => a + b, 0); let a = -Math.PI / 2
-    const P = [...ROW, '#ff7d6b', '#c9ced4', '#5f8f9f', '#d9c48f']
-    return <Frame title={c.title}><div class="pie"><svg viewBox="-104 -104 208 208" role="img" aria-label={c.title}>{v.map((q: number, i: number) => { const s = q / sum * Math.PI * 2, b = a + s, big = s > Math.PI ? 1 : 0, r = at === i ? 103 : 98, d = s > 6.28 ? `M0 ${-r}A${r} ${r} 0 1 1 -.01 ${-r}Z` : `M${Math.cos(a) * 62} ${Math.sin(a) * 62}L${Math.cos(a) * r} ${Math.sin(a) * r}A${r} ${r} 0 ${big} 1 ${Math.cos(b) * r} ${Math.sin(b) * r}L${Math.cos(b) * 62} ${Math.sin(b) * 62}A62 62 0 ${big} 0 ${Math.cos(a) * 62} ${Math.sin(a) * 62}Z`; a = b; return <path key={i} d={d} fill={P[i]} stroke="#111316" stroke-width="2" onMouseEnter={() => point(i)} onMouseLeave={() => point(null)} /> })}<text y="6" text-anchor="middle" class="mid">{at === null ? nice(sum) : Math.round(100 * v[at] / sum) + '%'}</text></svg>
-      <div class="legend">{c.labels.map((l: string, i: number) => <div key={i} class={at === i ? 'on' : ''} onMouseEnter={() => point(i)} onMouseLeave={() => point(null)}><i style={{ background: P[i] }} /><span class="grow">{l}</span><b class="mono">{nice(v[i])} {c.unit}</b></div>)}</div></div></Frame>
-  }
-  return <Frame title={c.title}><svg class="plot" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={c.title} onMouseLeave={() => point(null)}>{[0, .25, .5, .75, 1].map(k => { const v = lo + (hi - lo) * k; return <g key={k}><line x1={L} x2={W - 8} y1={y(v)} y2={y(v)} class="grid" /><text x={L - 7} y={y(v) + 3.5} text-anchor="end">{nice(v)}</text></g> })}
-    {c.kind === 'bar' ? c.series.map((s: any, k: number) => s.values.map((v: number, i: number) => { const w = Math.min(46, slot * .7 / c.series.length); return <rect key={k + ' ' + i} x={x(i) + (k - c.series.length / 2) * w + 1} width={w - 2} y={Math.min(y(v), y(0))} height={Math.max(1.5, Math.abs(y(v) - y(0)))} rx="3" fill={ROW[k]} opacity={at === null || at === i ? 1 : .4} /> })) : c.series.map((s: any, k: number) => <g key={k}><path d={s.values.map((v: number, i: number) => (i ? 'L' : 'M') + x(i) + ' ' + y(v)).join('')} fill="none" stroke={ROW[k]} stroke-width="2.2" stroke-linejoin="round" />{s.values.map((v: number, i: number) => <circle key={i} cx={x(i)} cy={y(v)} r={at === i ? 5 : 3} fill={ROW[k]} />)}</g>)}
-    {c.labels.map((l: string, i: number) => (n <= 8 || i % Math.ceil(n / 8) === 0) && <text key={i} x={x(i)} y={H - 14} text-anchor="middle" class={at === i ? 'on' : ''}>{l.length > slot / 6 ? l.slice(0, Math.max(3, slot / 6)) + '…' : l}</text>)}{c.labels.map((_: string, i: number) => <rect key={i} x={x(i) - slot / 2} y="0" width={slot} height={H} fill="transparent" onMouseEnter={() => point(i)} />)}</svg>
-    <div class="legend flat">{at !== null && <span>{c.labels[at]}</span>}{c.series.map((s: any, k: number) => <div key={k}><i style={{ background: ROW[k] }} /><span>{s.name}</span>{at !== null && <b class="mono">{nice(s.values[at])} {c.unit}</b>}</div>)}</div></Frame>
 }
 /** Cleaned twice: in Python when it was drawn, and here before it is shown. */
 const drawn = (svg: string) => { const d = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement; if (d.nodeName !== 'svg') return ''; d.querySelectorAll('*').forEach(e => { if (/script|foreign|image|^a$|use|style|animate|set/i.test(e.nodeName)) e.remove(); else for (const a of [...e.attributes]) if (/^on|href|style/i.test(a.name) || /url\((?!#)/i.test(a.value)) e.removeAttribute(a.name) }); return d.outerHTML }
@@ -121,6 +108,7 @@ const DRAW = { chart: (c: any) => <Chart c={c} />, model: (c: any) => <Model c={
 export function Card({ c, used }: { c: any; used?: boolean }) {
   if (c.type === 'sliders') return <Sliders c={c} />
   if (c.type === 'chart') return <Chart c={c} />
+  if (c.type === 'job') return <JobCard id={c.id} title={c.title} />
   if (c.type === 'drawing') return <Drawing c={c} />
   if (c.type === 'questions') return <Questions c={c} used={used} />
   if (c.type === 'music') return <Tune c={c} />

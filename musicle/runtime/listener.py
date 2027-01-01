@@ -113,7 +113,7 @@ class Listener(threading.Thread):
     """Sends listen, audio (wav, how sure, transcript or None), overheard (wav, open), timeout and error."""
 
     def __init__(self, send, blocked, once=False, following=lambda: True, output_active=lambda: False,
-                 overhear=lambda: False, echo=lambda: False, hear=None, device=""):
+                 overhear=lambda: False, echo=lambda: False, hear=None, device="", live=lambda: False):
         super().__init__(daemon=True)
         self.send, self.blocked, self.once = send, blocked, once
         self.following = following
@@ -121,10 +121,12 @@ class Listener(threading.Thread):
         self.overhear = overhear
         self.echo = echo
         self.hear = hear
+        self.live = live        # whether their words are wanted while they are still being spoken
         self.device = device or None    # part of a device name, or whatever Windows uses
         self.bands = []
         self.open_until = 0.    # no name needed before this moment
         self.writer = ThreadPoolExecutor(1, thread_name_prefix="writer")
+        self.whisper = ThreadPoolExecutor(1, thread_name_prefix="whisper")
         self.stop = threading.Event()
         self.follow = threading.Event()
         self.finish = threading.Event()
@@ -133,6 +135,12 @@ class Listener(threading.Thread):
         self.born = time.monotonic()
         if once:
             self.follow.set()
+
+    def sofar(self, wav, _):
+        try:
+            self.send("partial", self.hear(wav)[0])
+        except Exception:       # only a look ahead, the sentence itself is heard at its end
+            pass
 
     def stay_open(self, seconds):
         self.open_until = time.monotonic() + seconds
@@ -173,6 +181,7 @@ class Listener(threading.Thread):
                 voiced = silence = elapsed = lead = 0
                 older = []
                 sure, early, window = "", None, 0.
+                partial, told = None, 0
                 while not self.stop.is_set():
                     block, _ = stream.read(round(rate*.08))
                     if self.blocked():
@@ -265,6 +274,10 @@ class Listener(threading.Thread):
                         silence += 1
                     if mode == "follow" and not voiced:
                         frames = frames[-5:]
+                    # A reading of what there is so far, one at a time. In a pause the real one is about to come, and it goes first.
+                    if speech and voiced >= 8 and self.hear and elapsed - told >= 10 and (partial is None or partial.done()) and self.live():
+                        told = elapsed
+                        partial = self.whisper.submit(self.sofar, as_wav(older + frames), told)
                     complete = voiced >= 3 or mode == "wake" and lead > 14
                     if speech:
                         early = None
@@ -289,6 +302,7 @@ class Listener(threading.Thread):
                         if mode == "wake" and older and voiced < 3:      # "turn it down, Jarvis": the wish came before the name
                             frames = older + frames
                         self.send("audio", (as_wav(frames), sure if mode == "wake" else "follow", early))
+                    told = 0
                     mode, frames, cooldown, early = "idle", [], 1, None
                     voiced = silence = 0
                     before.clear()

@@ -1,7 +1,7 @@
 // One message, the same on the command page and in a conversation.
 import { useState } from 'preact/hooks'
 import { call } from './bridge'
-import { Card } from './cards'
+import { Place } from './dock'
 import { Markdown } from './markdown'
 import { copy, Message } from './store'
 import { complain, Icon, IconButton } from './ui'
@@ -21,7 +21,7 @@ export function Said({ m, last, busy, again }: { m: Message; last: boolean; busy
   if (m.role === 'user') return <div class="said you">{!!m.files.length && <div class="files">{m.files.map(f => <span class="file" key={f.name}><Icon name={f.kind === 'picture' ? 'image' : 'file'} /><span class="cut">{f.name}</span></span>)}</div>}{m.body && <div class="body text">{m.body}</div>}</div>
   const f = m.facts
   return <div class={'said ' + (last ? 'last' : '')}><div class="md"><Markdown text={m.body} sources={f.sources} /></div>
-    {f.card && <Card c={f.card} used={!last && f.card.type === 'questions'} />}{f.steps?.length > 1 && <details class="seen"><summary>{f.steps.length} steps</summary><ol style="margin:8px 0 0;padding-left:20px;color:var(--silver)">{f.steps.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol></details>}
+    {f.card && <Place m={m} last={last} />}{f.steps?.length > 1 && <details class="seen"><summary>{f.steps.length} steps</summary><ol style="margin:8px 0 0;padding-left:20px;color:var(--silver)">{f.steps.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol></details>}
     {!!f.sources?.length && <Sources list={f.sources} />}{!!f.seen?.length && <Seen list={f.seen} />}
     <div class="under"><IconButton icon="copy" label="Copy answer" onClick={() => copy(m.body)} /><IconButton icon="speak" label="Read aloud" onClick={() => call('app.read', { text: m.body }).catch(complain)} />
       {again && last && !busy && !f.deed && !f.spoken && <IconButton icon="again" label="Answer again" onClick={again} />}

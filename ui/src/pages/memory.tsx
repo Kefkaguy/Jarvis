@@ -3,6 +3,8 @@ import { Days, Everything, FilesAllowed, Known, learn, mind, Projects } from '..
 import { call } from '../bridge'
 import { act, memory, Row } from '../store'
 import { meeting } from '../meet'
+import { Graph } from '../graph'
+import { Board } from '../board'
 import { ask, Button, complain, Empty, Group, IconButton, Segments, toast } from '../ui'
 
 type Tab = 'Notes' | 'Projects' | 'Days' | 'Files' | 'Scheduled' | 'Music memory' | 'Activity' | 'Apps' | 'Chat' | 'Map'
@@ -17,6 +19,7 @@ const WIPES: Partial<Record<Tab, [string, string]>> = { Notes: ['notes', 'notes 
 const REMOVE = ['forget', 'forget_song', 'forget_app', 'unassign']
 
 export function Memory() {
+  const [view, look] = useState<'board' | 'list'>('board')
   const [tab, open] = useState<Tab>('Notes'), [query, find] = useState(''), m = memory.value, over = ['Notes', 'Projects', 'Days', 'Files'].includes(tab)
   useEffect(() => { act('refresh'); learn() }, [])
   useEffect(() => { learn() }, [m])
@@ -29,12 +32,12 @@ export function Memory() {
   const [habits, know] = useState<any[]>([]), told = (h: any) => call('app.habit', h).then(know).catch(complain)
   useEffect(() => { call('app.habits').then(know).catch(complain) }, [m])
   const teach = (h: any) => ask({ title: 'When you say something', yes: 'Save', fields: [{ key: 'when', label: 'When', area: true, value: h.when, max: 120 }, { key: 'does', label: 'He does', area: true, value: h.does, max: 300 }, { key: 'varies', label: 'He asks first about, empty for never', value: h.varies, max: 120 }], done: v => v.when.trim() && v.does.trim() && told({ id: h.id, when: v.when, does: v.does, varies: v.varies }) })
-  return <div class="page"><div class="scroll"><div class="sheet">
+  return <div class="page"><div class="scroll"><div class={'sheet' + (tab === 'Map' || tab === 'Projects' && view === 'board' ? ' broad' : '')}>
     <div class="head enter"><div class="grow"><h1>Memory</h1><p>{ABOUT[tab]}</p></div>
       {tab === 'Notes' && <Button onClick={() => { meeting.value = true }}>Questions about you</Button>}{(tab === 'Notes' || tab === 'Scheduled') && <Button kind="main" icon="plus" onClick={add}>{tab === 'Notes' ? 'New note' : 'New reminder'}</Button>}</div>
     <div class="row enter" style="--i:1;margin-bottom:22px"><Segments label="Kind of memory" options={TABS.filter(t => t[0] !== 'Chat' || m.pages.Chat?.length)} value={tab} change={t => { open(t); find('') }} /><span class="grow" />{<input class="field" style="width:190px" placeholder={over ? 'Search everything' : 'Search'} aria-label="Search memory" value={query} onInput={e => find(e.currentTarget.value)} />}</div>
     {tab === 'Notes' && habits.length > 0 && !query && <div style="margin-bottom:26px"><Group title="Habits you taught him" /><div class="list">{habits.map(h => <div class="item" key={h.id}><div class="grow"><div class="text">When {h.shown}: {h.does}</div><div class="sub">{h.varies ? `Asks each time: ${h.asks}` : 'Does it without asking'}{h.uses?.length ? ` · last time ${h.uses[h.uses.length - 1].said || 'the same'}` : ''}</div></div><div class="tools"><IconButton icon="edit" label="Change" onClick={() => teach(h)} /><IconButton icon="trash" label="Forget this habit" onClick={() => told({ id: h.id, drop: true })} /></div></div>)}</div></div>}
-    {over && query.trim().length > 1 ? <Everything query={query} /> : tab === 'Notes' ? <Known /> : tab === 'Projects' ? <Projects /> : tab === 'Days' ? <Days /> : tab === 'Files' ? <FilesAllowed /> : tab === 'Map' ? <Map /> : shown.length ? <div class="list">{shown.map((r, i) => r[3] === 'head' ? <Group key={'h' + i} title={r[0]} /> : <div class="item" key={r[4] ?? i}><div class="grow"><div class="text" style="overflow-wrap:anywhere;white-space:pre-wrap">{r[0]}</div>{r[1] && <div class="sub">{r[1].replace(/ · (note|alarm|chat)$/, '')}</div>}</div>
+    {over && query.trim().length > 1 ? <Everything query={query} /> : tab === 'Notes' ? <Known /> : tab === 'Projects' ? <><div class="row" style="justify-content:flex-end;margin-bottom:14px"><Segments label="View" options={[['board', 'Board'], ['list', 'List']]} value={view} change={look} /></div>{view === 'board' ? <Board /> : <Projects />}</> : tab === 'Days' ? <Days /> : tab === 'Files' ? <FilesAllowed /> : tab === 'Map' ? <Graph /> : shown.length ? <div class="list">{shown.map((r, i) => r[3] === 'head' ? <Group key={'h' + i} title={r[0]} /> : <div class="item" key={r[4] ?? i}><div class="grow"><div class="text" style="overflow-wrap:anywhere;white-space:pre-wrap">{r[0]}</div>{r[1] && <div class="sub">{r[1].replace(/ · (note|alarm|chat)$/, '')}</div>}</div>
       {r[3] === 'assign' && <Button kind="plain" onClick={() => assign(r)}>{r[2]}</Button>}
       {REMOVE.includes(r[3] ?? '') && <div class="tools"><IconButton icon="trash" label={'Forget ' + r[0].slice(0, 40)} onClick={() => act(r[3]!, r[4])} /></div>}</div>)}</div>
       : <Empty title={query ? 'Nothing found' : ({ Scheduled: 'No reminders', 'Music memory': 'Nothing learned yet', Activity: 'Nothing recorded', Apps: 'Looking for your apps', Chat: 'Nothing kept', Map: '' } as Record<string, string>)[tab]}>{!query && tab === 'Activity' && <p>Switch on activity tracking in Settings, or tell him what you are doing.</p>}</Empty>}
@@ -42,25 +45,4 @@ export function Memory() {
       {wipe && (rows.length > 0 || over && !!mind.value?.memories.length) && <Button kind="plain" danger onClick={() => ask({ title: `Erase ${wipe[1]}?`, text: 'This cannot be undone.', yes: 'Erase', done: () => call('app.wipe', { what: wipe[0] }).catch(complain) })}>Erase {wipe[1]}</Button>}
       <Button kind="plain" danger onClick={() => ask({ title: 'Erase everything he knows about you?', text: 'Your name, notes, reminders, activity and learned music. Conversations, calendar, mail and your music library stay.', yes: 'Erase everything', done: () => call('app.wipe', { what: 'all' }).then(() => toast('Memory erased')).catch(complain) })}>Erase all</Button></div>
   </div></div></div>
-}
-
-// A quiet picture of what belongs together. Drawn once per change, not animated for its own sake.
-function Map() {
-  const canvas = useRef<HTMLCanvasElement>(null), [near, point] = useState<string>(''), graph = memory.value.graph
-  const spots = useRef<{ x: number; y: number; name: string; hub: string }[]>([])
-  useEffect(() => {
-    const c = canvas.current!, g = c.getContext('2d')!, w = c.clientWidth, h = c.clientHeight, d = devicePixelRatio
-    c.width = w * d; c.height = h * d; g.scale(d, d); g.font = '13px Onest'; g.textBaseline = 'middle'
-    const hubs = Object.entries(graph).filter(([, items]) => items.length); spots.current = []
-    hubs.forEach(([name, items], k) => {
-      const a = k / hubs.length * Math.PI * 2 - Math.PI / 2, one = hubs.length === 1, x = w / 2 + (one ? 0 : Math.cos(a) * w * .27), y = h / 2 + (one ? 0 : Math.sin(a) * h * .25)
-      spots.current.push({ x, y, name, hub: name })
-      items.slice(0, 14).forEach((item, j) => { const b = j * 2.4 + k, r = 42 + 60 * Math.sqrt((j + 1) / 14); spots.current.push({ x: x + Math.cos(b) * r, y: y + Math.sin(b) * r * .8, name: item, hub: name }) })
-    })
-    const chosen = spots.current.find(s => s.name === near)?.hub
-    for (const s of spots.current) { const hub = spots.current.find(t => t.name === s.hub)!, on = !near || s.hub === chosen; g.strokeStyle = on && near ? '#58c0ff66' : '#ffffff1a'; g.beginPath(); g.moveTo(hub.x, hub.y); g.lineTo(s.x, s.y); g.stroke() }
-    for (const s of spots.current) { const hub = s.name === s.hub, on = !near || s.hub === chosen; g.globalAlpha = on ? 1 : .3; g.fillStyle = hub ? '#58c0ff' : '#c9ced4'; g.beginPath(); g.arc(s.x, s.y, hub ? 4.5 : 2.5, 0, 7); g.fill(); if (hub || s.name === near) { g.fillStyle = '#eceef0'; g.textAlign = s.x > w * .8 ? 'right' : 'left'; g.fillText(s.name.slice(0, 60), s.x + (s.x > w * .8 ? -12 : 12), s.y) } }
-  }, [graph, near])
-  if (!Object.values(graph).some(v => v.length)) return <Empty title="Nothing to connect yet"><p>Notes, music and activity will gather here.</p></Empty>
-  return <canvas ref={canvas} style="width:100%;height:min(520px,56vh);display:block" onPointerMove={e => { let best = 400, name = ''; for (const s of spots.current) { const d = (s.x - e.offsetX) ** 2 + (s.y - e.offsetY) ** 2; if (d < best) { best = d; name = s.name } } point(name) }} onPointerLeave={() => point('')} role="img" aria-label="Map of what Jarvis remembers" />
 }

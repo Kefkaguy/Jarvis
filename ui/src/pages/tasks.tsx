@@ -84,6 +84,12 @@ function Acts() {
   return p.acts.length ? <div class="list">{p.acts.map(a => <div class="item" key={a.batch}><div class="grow"><div class="text" style={a.undone ? 'color:var(--ash);text-decoration:line-through' : ''}>{a.words}</div><div class="sub">{when(a.at)}{a.undone && ' · taken back'}</div></div>{!a.undone && <Button icon="again" onClick={() => back(a.batch)}>Undo</Button>}</div>)}</div>
     : <Empty title="Nothing to take back"><p>Files and folders he makes, changes, moves or deletes appear here.</p></Empty>
 }
+/** A task in the conversation that ordered it, alive for as long as it runs. */
+export function JobCard({ id, title }: { id: number; title: string }) {
+  useEffect(() => { if (!data.value) load() }, [])
+  const j = data.value?.jobs.find(x => x.id === id)
+  return <div class="j-card">{j ? <Task j={j} /> : <section class="j-task"><b>{title}</b><p class="dim">{data.value ? 'No longer on the list' : 'One moment'}</p></section>}</div>
+}
 type Tab = 'now' | 'flows' | 'spaces' | 'acts'
 const ABOUT: Record<Tab, string> = { now: 'What he is working on, step by step. It goes on after a restart.', flows: 'What he does by himself, and when.', spaces: 'Your windows as they stand, to bring back with one word.', acts: 'What he changed on this PC. Nothing newer is ever overwritten when you take something back.' }
 export function Tasks() {

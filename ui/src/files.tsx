@@ -17,7 +17,7 @@ const inside = (folder: string, top: string) => folder === top || folder.startsW
 const alive = signal('')
 export function Tree({ hits, place, focus, tall = 300, waiting }: { hits: number[]; place?: { at: string; go: (path: string) => void }; focus?: number | null; tall?: number; waiting?: boolean }) {
   const me = useMemo(() => 't' + Math.random(), []), box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), cloud = useRef<ReturnType<typeof start>>(null)
-  const [labels, name] = useState<Label[]>([]), spots = useRef<Record<string, number[]>>({}), tags = useRef<(HTMLElement | null)[]>([]), now = useRef<Label[]>([]), on = alive.value === me, at = place?.at ?? ''
+  const [labels, name] = useState<Label[]>([]), spots = useRef<Record<string, number[]>>({}), tags = useRef<(HTMLElement | null)[]>([]), now = useRef<Label[]>([]), widths = useRef<number[]>([]), on = alive.value === me, at = place?.at ?? ''
   now.current = labels
   useEffect(() => {
     const eye = new IntersectionObserver(e => { if (e[0].isIntersecting) alive.value = me; else if (alive.value === me) alive.value = '' }, { threshold: .25 })
@@ -28,7 +28,7 @@ export function Tree({ hits, place, focus, tall = 300, waiting }: { hits: number
     let gone = false
     call('app.filemap', { closed: true }).then(s => {
       if (gone || !canvas.current) return
-      cloud.current = start(canvas.current, shape(s.points, s.wide), { sway: .1, tilt: .12, tell: where => now.current.forEach((l, i) => { const t = tags.current[i]; if (!t) return; const [x, y, p] = where(l.at); t.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; t.style.opacity = String(Math.max(0, p * 3.2 - 2.2)) }) })
+      cloud.current = start(canvas.current, shape(s.points, s.wide), { sway: .1, tilt: .12, tell: where => { const used: number[][] = []; now.current.map((l, i) => ({ l, i })).sort((a, b) => (b.l.hits ? 1 : 0) - (a.l.hits ? 1 : 0) || a.l.level - b.l.level || b.l.files - a.l.files).forEach(({ l, i }) => { const t = tags.current[i]; if (!t) return; const [x, y, p] = where(l.at), w = (widths.current[i] ||= t.offsetWidth) / 2 + 3, clash = used.some(u => Math.abs(u[0] - x) < u[2] + w && Math.abs(u[1] - y) < 17); if (!clash) used.push([x, y, w]); t.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; t.style.opacity = clash ? '0' : String(Math.max(0, p * 3.2 - 2.2)) }) } })
     }).catch(() => { /* the list says the same */ })
     return () => { gone = true; cloud.current?.stop(); cloud.current = null; name([]) }
   }, [on])
@@ -36,7 +36,7 @@ export function Tree({ hits, place, focus, tall = 300, waiting }: { hits: number
     if (!on || waiting) return
     let gone = false
     const c = box.current!, wide = Math.min(3.2, c.clientWidth / c.clientHeight * 1.06)
-    const turn = setTimeout(() => call('app.filemap', { hits, inside: at, wide }).then(s => { if (gone) return; name(s.labels); spots.current = s.spots ?? {}; cloud.current?.become(shape(s.points, s.wide)) }).catch(() => { /* see above */ }), labels.length ? 0 : 900)
+    const turn = setTimeout(() => call('app.filemap', { hits, inside: at, wide }).then(s => { if (gone) return; widths.current = []; name(s.labels); spots.current = s.spots ?? {}; cloud.current?.become(shape(s.points, s.wide)) }).catch(() => { /* see above */ }), labels.length ? 0 : 900)
     return () => { gone = true; clearTimeout(turn) }
   }, [on, at, hits.join(), waiting])
   useEffect(() => { cloud.current?.light(focus ? spots.current[focus] : undefined) }, [focus])
@@ -47,6 +47,9 @@ export function Tree({ hits, place, focus, tall = 300, waiting }: { hits: number
   </div>
 }
 
+/** Set by the side, which knows the cards. Importing it here would go round in a circle. */
+export const bring: { put?: (id: string, c: any) => void } = {}
+const import_ = (f: Found, c: any) => bring.put?.('file ' + f.id, c)
 const pictures = new Map<number, Promise<string>>()
 function Face({ f }: { f: Found }) {
   const [src, set] = useState('')
@@ -60,7 +63,7 @@ export function FileList({ items, near, point, most = 6 }: { items: Found[]; nea
   return <><div class="t-list">{rows.map((f, i) => <div class="t-row" key={f.id} style={{ '--i': Math.min(i, 8) } as any} onPointerEnter={() => point?.(f.id)} onPointerLeave={() => point?.(null)}>
     <button type="button" class="t-open" onClick={() => open(f)} title={`${f.folder}\\${f.name}`}><Face f={f} /><span class="t-words"><b>{f.name}</b>{f.match !== 'name' && f.text ? <span>{f.text}</span> : <span>{f.folder.split('\\').slice(-3).join(' / ')}</span>}</span></button>
     <span class="t-side"><span class="mono">{when(f.at)}</span><span class="mono">{f.kind === FOLDER ? 'Folder' : size(f.size)}</span></span>
-    <span class="t-tools">{near && <IconButton icon="search" label="Similar files" onClick={() => near(f)} />}<IconButton icon="folder" label="Show in its folder" onClick={() => open(f, true)} /></span></div>)}</div>
+    <span class="t-tools">{/\.(csv|tsv)$/i.test(f.name) && <IconButton icon="system" label="Show as a chart" onClick={() => call('app.chart_file', { id: f.id }).then(c => import_(f, c)).catch(complain)} />}{near && <IconButton icon="search" label="Similar files" onClick={() => near(f)} />}<IconButton icon="folder" label="Show in its folder" onClick={() => open(f, true)} /></span></div>)}</div>
     {items.length > most && !all && <button type="button" class="link t-more" onClick={() => grow(true)}>Show all {items.length}</button>}</>
 }
 
@@ -93,5 +96,5 @@ export function Files({ c }: { c: any }) {
     {(past.length > 0 || kinds.length > 1 || at) && <div class="row t-bar">{past.length > 0 && <IconButton icon="left" label="Back" onClick={() => { show(past[past.length - 1]); keep(past.slice(0, -1)) }} />}{card.like && <span class="cut t-like">Like <b>{card.title}</b></span>}
       {kinds.length > 1 && [['', items.length] as [string, number], ...kinds].map(([k, n]) => <button type="button" key={k} class="t-kind" aria-pressed={kind === k} onClick={() => only(k)}>{k ? MANY[k] ?? k : 'All'}<small>{n}</small></button>)}
       {at && <button type="button" class="t-kind" aria-pressed="true" onClick={() => go('')}>{at.split('\\').pop()}<Icon name="x" /></button>}</div>}
-    {here.length ? <FileList key={card.title + kind + at} items={here} near={near} point={point} /> : <p class="dim t-none">{items.length ? 'Nothing of it lies here.' : card.named ? 'Perhaps it lies in a folder I may not look into yet. You choose them under Settings, Permissions.' : 'Nothing like that in the folders I may look into.'}</p>}</section>
+    {card.inside && !at && <p class="t-in">{card.count > items.length ? `The newest ${items.length} of ${card.count}` : `${card.count} in ${card.title}`}</p>}{here.length ? <FileList key={card.title + kind + at} items={here} near={near} point={point} /> : <p class="dim t-none">{items.length ? 'Nothing of it lies here.' : card.named ? 'Perhaps it lies in a folder I may not look into yet. You choose them under Settings, Permissions.' : 'Nothing like that in the folders I may look into.'}</p>}</section>
 }

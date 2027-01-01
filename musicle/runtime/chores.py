@@ -252,8 +252,8 @@ class Chores:
         ru = conversation.script(text) == "Russian"
         say = lambda reply, did="": dict(reply=reply, follow=False, music=None, did=did)
         if kind == "background":
-            self.jobs.add(self.whole(text), chat=self.app.thread)
-            return say("Займусь этим, сэр." if ru else "I am on it, sir.", f"started a task in the background: {text[:120]}")
+            id = self.jobs.add(self.whole(text), chat=self.app.thread)
+            return dict(say("Займусь этим, сэр." if ru else "I am on it, sir.", f"started a task in the background: {text[:120]}"), card=dict(type="job", id=id, title=text[:80]))
         if kind == "automate":
             show("Setting that up")
             f = flows.make(self.whole(text))

@@ -89,6 +89,9 @@ impl Places {
     fn of(&self, id: i64) -> Option<Place> {
         words::middle(self.owner.iter().zip(self.at.chunks_exact(DIM)).filter(|(o, _)| o.0 == id).map(|(_, p)| p))
     }
+    pub fn place_of(&self, id: i64) -> Option<Place> {
+        self.of(id)
+    }
     /// The best part of everything that lies near enough.
     fn nearest(&self, to: &Place, least: f32) -> HashMap<i64, (f32, u32)> {
         let mut best: HashMap<i64, (f32, u32)> = HashMap::new();

@@ -97,18 +97,25 @@ work on a file: words, links or a list shall be put into a file, note or documen
 they only say “inside”, “in it” or “in there” and mean the file or note he made, wrote, found or named before. The program a note belongs to does not matter.
 take back what he did: undo it, bring back how it was before. Not “again”, “once more” or “do it again”: that repeats the last thing, and after a file it is work on a file.
 with a program or the PC: a program, a site, a window, music, the sound or the screen. Also when a program shall be opened or closed and a note made in it, and when a message shall be sent to somebody.
-find or show files: they only want to know where a file or folder of theirs is, or see it, and nothing shall be written or changed.
+find or show files: they only want to know where a file or folder of theirs is, see it, or know what is in a folder, and nothing shall be written or changed.
+another one of what he showed: he showed something last, such as a picture, a 3D model, a chart or a tool, and they want a different one, one of another sort, or that one changed. “Find a red one”, “one without a roof”, “bigger”, “now a horse”.
 a rule: something for the future, every day, whenever something happens, or when they say something.
 something else: “tell me…”, “give me…” or “write me…” with no word about a file or inside, which is answered here in the conversation. Also a question how something is done or whether he may or can do it, also “how do I…”. And when they
 ask, tell or want to read something here in the conversation."""
-KINDS_OF_WORK = ["work on a file", "with a program or the PC", "find or show files", "a rule", "something else", "take back what he did"]
-NAMED = re.compile(r"\.[a-z0-9]{2,5}\b|\b(file|note|folder|document|desktop|inside|файл|папк|заметк|документ|внутр|рабоч)", re.I)
+KINDS_OF_WORK = ["work on a file", "with a program or the PC", "find or show files", "a rule", "something else", "take back what he did", "another one of what he showed"]
 _beside = ThreadPoolExecutor(2, thread_name_prefix="habits")
 NAME = {"jarvis", "hey", "джарвис", "эй", "привет", "hi", "hello", "yo"}
+WORDS = dict(files="files", photos="pictures", sketch="3D models", model_3d="a 3D model", collection_3d="the 3D collection", chart="a chart", sliders="a tool with sliders", tool="a tool", drawing="a drawing", picture="a drawing", calendar="the calendar")
+MADE_BY = dict(files="files", photos="photo", sketch="model_3d", model_3d="model_3d", collection_3d="model_3d", chart="chart", sliders="sliders", tool="tool", drawing="drawing", picture="drawing")      # what draws such a card
+
+
 def shown(card):
     """What a card held, in words, so that “one like that” can be understood."""
-    names = [i.get("name") or i.get("title") or "" for i in (card or {}).get("items", []) if isinstance(i, dict)][:5] if (card or {}).get("type") in ("files", "photos", "sketch") else []
-    return f" [showed {'files' if card['type'] == 'files' else 'pictures' if card['type'] == 'photos' else '3D models'}: {', '.join(names)}]" if names else ""
+    card = card or {}
+    if card.get("type") not in WORDS:
+        return ""
+    names = [n for n in [card.get("title") or card.get("name") or card.get("wanted") or "", *[i.get("name") or i.get("title") or "" for i in card.get("items", []) if isinstance(i, dict)][:5]] if n]
+    return f" [showed {WORDS[card['type']]}{': ' + ', '.join(dict.fromkeys(names)) if names else ''}]"
 
 
 FIRST = dict(files="Looking through your files", photo="Looking for pictures", questions="Preparing questions", model_3d="Looking for a 3D model", tool="Building it", drawing="Drawing",
@@ -370,6 +377,9 @@ class Chats:
             if way.get("told"):
                 said = way["told"]
                 self.emit("chat", dict(chat=chat, kind="words", text=said))
+            elif wanted == "chart" and (card := self.charted(chat, way, text or self.asked(chat))):      # its numbers are known already, so nobody has to speak first
+                said = cards.lead("chart", card, conversation.script(text or way["request"]) == "Russian")
+                self.emit("chat", dict(chat=chat, kind="words", text=said))
             elif wanted in FIRST:
                 self.step(chat, FIRST[wanted])
                 card = cards.make(wanted, way["request"], "", research.shown(sources) if sources else "")
@@ -434,9 +444,12 @@ class Chats:
             return way
         if self.holds_task():       # he asked something before he goes on, and this may be the answer
             return way
+        purpose = _beside.submit(learned.purpose, text)      # asked side by side, so that neither waits for the other
         if chat and self.act and (self.file_work(chat, text) or self.on_the_pc(chat, text) == KINDS_OF_WORK[5]):
             return way
-        purpose, fits = _beside.submit(learned.purpose, text), learned.meant(text)
+        if chat and self.on_the_pc(chat, text) in (KINDS_OF_WORK[2], KINDS_OF_WORK[6]):       # the long way knows how to show things
+            return None
+        fits = learned.meant(text)
         if purpose.result() == "question":
             return dict(way, kind="answer", told=learned.tell(fits, conversation.script(text) == "Russian"))
         return way if purpose.result() == "rule" or fits or self.shown_there(purpose.result(), text) else None
@@ -466,8 +479,10 @@ class Chats:
         if way["kind"] in ("deed", "answer", "search") and (there := self.on_the_pc(chat, text)):
             if there in KINDS_OF_WORK[:2] and way["kind"] != "deed":
                 return dict(way, kind="deed", show="none", queries=[])
-            if there == "find or show files":
+            if there == KINDS_OF_WORK[2]:
                 return dict(way, kind="answer", show="files", queries=[])
+            if there == KINDS_OF_WORK[6] and (last := self.last_shown(chat)):
+                return dict(way, kind="answer", show=MADE_BY[last], queries=[])
         if way["show"] != "none" and way["kind"] == "deed" and not self.theirs(way["request"]):        # made here, not on the PC
             way.update(kind="answer", queries=[])
         if way["kind"] == "calendar":       # its own choice for the model, the same way for him
@@ -495,24 +510,48 @@ class Chats:
         """Which of them it is, asked once for each message and with what came before in view. “Inside add five links” goes on with a file and is no question for the web. Nothing, when neither a file is named nor anything was done."""
         if self.judged[0] == (chat, text):
             return self.judged[1]
-        rows = self.rows("select role,body,facts from messages where chat=? order by rowid desc limit 9", chat)
         did = []
-        for role, body, facts in rows:
-            f = json.loads(facts)
-            if role == "assistant" and (f.get("deed") or (f.get("card") or {}).get("type") == "files" or NAMED.search(body)):
-                did.append((f.get("did") or body)[-260:] if f.get("deed") else body[:200])
+        for role, body, facts in self.rows("select role,body,facts from messages where chat=? order by rowid desc limit 9", chat):
+            if role == "assistant":
+                f = json.loads(facts)
+                did.append((f.get("did") or body)[-240:] + shown(f.get("card")))
         kind = ""
-        if did or NAMED.search(text):
+        if text.strip():
             try:
                 found = json.loads(conversation.turn(TOUCHES, dict(he_did_before=did[:3][::-1], message=text[:500]), dict(type="object", additionalProperties=False, required=["order", "opens", "it_is"], properties=dict(
                     order=dict(type="string", maxLength=70), opens=dict(type="string", maxLength=70), it_is=dict(type="string", enum=KINDS_OF_WORK))), max_tokens=90, temperature=0, slot=2))
                 kind = "" if found["it_is"] == KINDS_OF_WORK[0] and not found["order"].strip() else found["it_is"]
                 if kind == KINDS_OF_WORK[0] and len(found["opens"].strip()) > 3 and found["opens"].strip().lower() in text.lower():       # then the program has a part in it
                     kind = KINDS_OF_WORK[1]
+                # “A chart of sales.csv” names a file, but what is wanted is made here and not on the disk.
+                if kind == KINDS_OF_WORK[0] and cards.wanted([dict(who="Jarvis", said=d) for d in did[:2][::-1]], text[:600]) in set(MADE_BY.values()) - {"files"}:
+                    kind = KINDS_OF_WORK[4]
+                if kind == KINDS_OF_WORK[6] and not (did and "[showed " in did[0] and found["order"].strip()):       # there has to be one, and they have to want something
+                    kind = KINDS_OF_WORK[4]
             except (ValueError, KeyError):
                 pass
         self.judged = ((chat, text), kind)
         return kind
+
+    def charted(self, chat, way, text):
+        """A chart from a file they name, or the last one in another form."""
+        if card := cards.from_file(text):
+            return card
+        # With a chart before them “make it bars” means that one. Left to himself he would draw a new one and make up its numbers.
+        last = next((c for f, in self.rows("select facts from messages where chat=? and role='assistant' order by rowid desc limit 3", chat) if (c := json.loads(f).get("card")) and c.get("type") == "chart"), None)
+        try:
+            if last and (card := cards.changed(last, text)):
+                return card
+        except (ValueError, KeyError):
+            pass
+        return cards.from_file(way["request"])
+
+    def last_shown(self, chat):
+        """The sort of card he showed last, if it is one he can make again."""
+        for facts, in self.rows("select facts from messages where chat=? and role='assistant' order by rowid desc limit 6", chat):
+            if (kind := (json.loads(facts).get("card") or {}).get("type")) in MADE_BY:
+                return kind
+        return ""
 
     def file_work(self, chat, text):
         """Whether it is done on a file, which needs neither the screen nor anybody who wonders about the rest."""

@@ -1,5 +1,6 @@
 """Native pickers, the clipboard, the browser and starting the other program. Shared by the app and the launcher,
 so it only uses what the launcher brings along."""
+import base64
 from pathlib import Path
 import re
 import subprocess
@@ -44,11 +45,15 @@ class Files:
         return QFileDialog.getOpenFileName(self.w, "Choose a Jarvis setup file", "", "Jarvis setup (*.exe)")[0]
 
     @method(window=True)
-    def save(self, name, text):
+    def save(self, name, text="", data=""):
+        """Words, or a picture as base64, where the owner says."""
         start = str(Path.home() / "Documents" / name)
         path, _ = QFileDialog.getSaveFileName(self.w, "Save", start)
         if path:
-            Path(path).write_text(text, encoding="utf8")
+            if data:
+                Path(path).write_bytes(base64.b64decode(data))
+            else:
+                Path(path).write_text(text, encoding="utf8")
         return path
 
     @method
