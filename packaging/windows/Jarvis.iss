@@ -89,6 +89,11 @@ Source: "{#SourceApp}radio.mjs"; DestDir: "{app}\musicle"; Flags: ignoreversion
 Source: "{#SourceApp}server\services\ytMusicMapper.ts"; DestDir: "{app}\musicle\server\services"; Flags: ignoreversion
 Source: "{#SourceApp}fonts\Onest.woff2"; DestDir: "{app}\musicle\fonts"; Flags: ignoreversion
 Source: "{#SourceApp}fonts\MartianMono.woff2"; DestDir: "{app}\musicle\fonts"; Flags: ignoreversion
+Source: "{#SourceApp}fonts\Outfit.woff2"; DestDir: "{app}\musicle\fonts"; Flags: ignoreversion
+Source: "{#SourceApp}fonts\InstrumentSerif-Regular.ttf"; DestDir: "{app}\musicle\fonts"; Flags: ignoreversion
+Source: "{#SourceApp}fonts\InstrumentSerif-Italic.ttf"; DestDir: "{app}\musicle\fonts"; Flags: ignoreversion
+Source: "{#SourceApp}fonts\Outfit-LICENSE.txt"; DestDir: "{app}\notices"; Flags: ignoreversion
+Source: "{#SourceApp}fonts\LICENSE.txt"; DestDir: "{app}\notices"; DestName: "InstrumentSerif-LICENSE.txt"; Flags: ignoreversion
 Source: "{#Runtime}*.py"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
 Source: "{#Runtime}model_list.json"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion
 Source: "{#Runtime}models3d.json"; DestDir: "{app}\musicle\runtime"; Flags: ignoreversion

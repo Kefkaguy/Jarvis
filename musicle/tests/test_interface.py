@@ -36,6 +36,15 @@ class Names(unittest.TestCase):
         self.assertEqual([n for n, c in seen.items() if c > 1], [])
 
 
+class Package(unittest.TestCase):
+    def test_every_font_of_the_page_is_in_the_setup(self):
+        import view
+        setup = (RUN.parents[1] / "packaging/windows/Jarvis.iss").read_text(encoding="utf-8-sig")
+        for file in [*view.FACES.values(), *view.SERIF.values()]:       # without one of them no window opens
+            self.assertTrue((view.FONTS / file).exists(), file)
+            self.assertIn("fonts\\" + file, setup)
+
+
 class Numbers(unittest.TestCase):
     def chart(self, text, name="a.csv", code="utf8"):
         with tempfile.TemporaryDirectory() as t:
